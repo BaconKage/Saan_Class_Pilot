@@ -2,7 +2,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, BrandMark, useHostBrand } from "@/components/client";
+import { api, AuthFrame, useHostBrand } from "@/components/client";
+import { Icon } from "@/components/icons";
+import { SlideShowcase } from "@/components/showcase";
 
 export default function Login() {
   const brand = useHostBrand();
@@ -24,11 +26,12 @@ export default function Login() {
     }
   }
   return (
-    <>
-      <header className="topbar"><BrandMark brand={brand} /></header>
-      <div className="narrow">
-        <form className="card stack" onSubmit={submit}>
-          <h1>Sign in</h1>
+    <AuthFrame brand={brand} aside={<AsideCopy />}>
+        <form className="stack" onSubmit={submit}>
+          <div>
+            <h1 className="display">Welcome back</h1>
+            <p className="muted lede">Sign in to prepare today&apos;s lessons.</p>
+          </div>
           {err && <div className="alert">{err}</div>}
           <div className="field">
             <label htmlFor="email">Email</label>
@@ -38,13 +41,21 @@ export default function Login() {
             <label htmlFor="pw">Password</label>
             <input id="pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </div>
-          <button className="full big" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+          <button className="full big" disabled={busy}>{busy ? <><span className="spinner" />Signing in…</> : <>Sign in<Icon name="arrow-right" size={18} className="nudge" /></>}</button>
           <p className="small muted">
             New teacher? <Link href="/join">Join your school with a school code</Link>.<br />
             Forgot your password? Ask your principal or SAAN to reset it.
           </p>
         </form>
-      </div>
-    </>
+    </AuthFrame>
+  );
+}
+
+function AsideCopy() {
+  return (
+    <div className="aside-inner">
+      <SlideShowcase compact />
+      <p className="aside-quote">Slides, a live quiz and a note for parents, from one chapter name.</p>
+    </div>
   );
 }

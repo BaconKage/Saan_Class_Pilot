@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api, LETTERS } from "@/components/client";
 import { Rich } from "@/components/rich";
+import { Icon, LogoMark, Medal } from "@/components/icons";
 
 export default function PlayRoom() {
   const { code } = useParams<{ code: string }>();
@@ -53,17 +54,22 @@ export default function PlayRoom() {
   const reveal = s.answer_index !== null;
   return (
     <div className="phone stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <b>{s.nickname}</b>
-        <span className="pill">Score {s.score}</span>
+      <div className="row play-head">
+        <span className="play-logo"><LogoMark size={26} /></span>
+        <b style={{ flex: 1 }}>{s.nickname}</b>
+        <span className="score-chip"><Icon name="star" size={15} />{s.score}</span>
       </div>
       {err && <div className="alert">{err}</div>}
 
       {s.state === "lobby" && (
-        <div className="card" style={{ textAlign: "center" }}>
-          <h2>You&apos;re in! 🎉</h2>
+        <div className="card play-lobby" style={{ textAlign: "center" }}>
+          <svg className="draw-check" viewBox="0 0 52 52" width="64" height="64" aria-hidden>
+            <circle cx="26" cy="26" r="23" />
+            <path d="M15 27l7 7 15-16" />
+          </svg>
+          <h2>You&apos;re in</h2>
           <p className="muted">Look at the board. The quiz starts when your teacher is ready.</p>
-          <div className="spinner dark" style={{ margin: "10px auto" }} />
+          <div className="dots-wait" aria-label="Waiting"><i /><i /><i /></div>
         </div>
       )}
 
@@ -89,8 +95,8 @@ export default function PlayRoom() {
           {!reveal && s.my_choice === null && <div className="muted small">Tap your answer. You get one try.</div>}
           {reveal && (
             <div className={s.my_choice === s.answer_index ? "alert good" : "alert"}>
-              <b>{s.my_choice === null ? "No answer this time." : s.my_choice === s.answer_index ? "Correct! ✓" : "Not quite."}</b>
-              <div>{s.explanation}</div>
+              <b>{s.my_choice === null ? "No answer this time." : s.my_choice === s.answer_index ? "Correct!" : "Not quite."}</b>
+              <div><Rich text={s.explanation} /></div>
             </div>
           )}
         </div>
@@ -103,7 +109,11 @@ export default function PlayRoom() {
           {s.leaderboard?.length > 0 && (
             <div className="stack">
               {s.leaderboard.map((p: any, k: number) => (
-                <div key={p.nickname}>{["🥇", "🥈", "🥉"][k] ?? `${k + 1}.`} {p.nickname} · {p.score}</div>
+                <div key={p.nickname} className="podium-row small-podium" style={{ animationDelay: `${k * 90}ms` }}>
+                  {k < 3 ? <Medal place={k + 1} size={30} /> : <span className="podium-n">{k + 1}</span>}
+                  <span className="podium-name">{p.nickname}</span>
+                  <span className="muted podium-score">{p.score}</span>
+                </div>
               ))}
             </div>
           )}

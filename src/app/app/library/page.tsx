@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, fmtDate, Loading, Shell, useMe } from "@/components/client";
 import { Rich } from "@/components/rich";
+import { Icon } from "@/components/icons";
 
 export default function Library() {
   const { me } = useMe();
@@ -29,12 +30,15 @@ export default function Library() {
     <Shell me={me}>
       <div className="page">
         <div className="stack">
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <h1 style={{ margin: 0 }}>Library</h1>
-            <Link href="/app" className="btn">+ Create new</Link>
+          <div className="page-head">
+            <div>
+              <p className="eyebrow">Everything you have made</p>
+              <h1 className="display">Library</h1>
+            </div>
+            <Link href="/app" className="btn"><Icon name="plus" size={17} />Create new</Link>
           </div>
-          <div className="row" style={{ marginBottom: 10 }}>
-            <div className="tabs" style={{ minWidth: 300 }}>
+          <div className="row lib-filters">
+            <div className="tabs">
               <button className={scope === "mine" ? "on" : ""} onClick={() => setScope("mine")}>Mine</button>
               {me.user.school_id && (
                 <button className={scope === "school" ? "on" : ""} onClick={() => setScope("school")}>Shared in my school</button>
@@ -46,12 +50,12 @@ export default function Library() {
               <option value="quiz">Quizzes</option>
               <option value="recap">Recaps</option>
             </select>
-            <input placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ flex: 1, minWidth: 180 }} />
+            <label className="search"><Icon name="search" size={17} /><input placeholder="Search by title, topic or subject" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
           </div>
           {items === null ? (
             <div className="spinner dark" />
           ) : shown.length === 0 ? (
-            <p className="muted">
+            <p className="muted empty">
               {scope === "school"
                 ? "No shared items yet. Open any lesson and tick “Share with my school” so colleagues can use it."
                 : "Nothing here yet."}
@@ -61,7 +65,7 @@ export default function Library() {
               {shown.map((it) => (
                 <Link key={it.id} href={`/app/item/${it.id}`} className={`lib-card ${it.kind}`}>
                   <div className="row" style={{ justifyContent: "space-between" }}>
-                    <span className={`kind-dot ${it.kind}`}>{it.kind === "lesson" ? "🖥️" : it.kind === "quiz" ? "❓" : "📝"}</span>
+                    <span className={`kind-dot ${it.kind}`}><Icon name={it.kind} size={18} /></span>
                     <span className="row" style={{ gap: 4 }}>
                       {it.shared && <span className="pill">shared</span>}
                       {it.test_mode && <span className="pill test">test</span>}
@@ -75,6 +79,7 @@ export default function Library() {
                     {it.board} · {it.language} · {fmtDate(it.created_at)}
                     {scope === "school" && it.author ? ` · by ${it.author}` : ""}
                   </span>
+                  <span className="lib-open">Open<Icon name="arrow-up-right" size={15} /></span>
                 </Link>
               ))}
             </div>

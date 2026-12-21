@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Icon, LogoMark } from "./icons";
 
 export interface Brand {
   app_name: string;
@@ -85,8 +86,8 @@ export function useHostBrand() {
 export function BrandMark({ brand }: { brand?: Brand | null }) {
   const name = brand?.app_name ?? "ClassPilot";
   return (
-    <Link href="/" className="brandmark">
-      {brand?.logo_url ? <img src={brand.logo_url} alt="" /> : <span className="dot">✦</span>}
+    <Link href="/" className="brandmark" aria-label={`${name} home`}>
+      {brand?.logo_url ? <img src={brand.logo_url} alt="" /> : <LogoMark size={30} className="logo" />}
       <span>{name}</span>
     </Link>
   );
@@ -106,33 +107,37 @@ export function Shell({ me, children }: { me: Me | null; children: ReactNode }) 
       <header className="topbar noprint">
         <BrandMark brand={me?.brand} />
         <nav>
-          <Link href="/app" className={path === "/app" ? "active" : ""}>Create</Link>
-          <Link href="/app/library" className={path?.startsWith("/app/library") ? "active" : ""}>Library</Link>
+          <Link href="/app" className={path === "/app" ? "active" : ""}><Icon name="plus" size={16} />Create</Link>
+          <Link href="/app/library" className={path?.startsWith("/app/library") || path?.startsWith("/app/item") ? "active" : ""}><Icon name="library" size={16} />Library</Link>
           {isAdmin && (
             <Link href="/admin" className={path?.startsWith("/admin") ? "active" : ""}>
+              <Icon name={role === "school_admin" ? "school" : "settings"} size={16} />
               {role === "school_admin" ? "My school" : "Admin"}
             </Link>
           )}
         </nav>
         <div className="spacer" />
         {me?.user && (
-          <div className="row small">
-            <Link href="/account" className="muted" style={{ textDecoration: "none" }}>
-              {me.user.name}
-              {me.school ? ` · ${me.school.name}` : ""}
+          <div className="account">
+            <Link href="/account" className="account-link" title="My account">
+              <span className="avatar">{initials(me.user.name)}</span>
+              <span className="account-text">
+                <span className="account-name">{me.user.name}</span>
+                {me.school && <span className="account-school">{me.school.name}</span>}
+              </span>
             </Link>
-            <button className="ghost" onClick={logout}>Sign out</button>
+            <button className="icon-btn" onClick={logout} title="Sign out" aria-label="Sign out"><Icon name="logout" size={18} /></button>
           </div>
         )}
       </header>
       {me?.ai && !me.ai.configured && (
-        <div className="alert info" style={{ borderRadius: 0, textAlign: "center" }}>
-          Test mode: no AI key is set, so generated content is placeholder text. Add <code>ANTHROPIC_API_KEY</code> to
-          switch on real AI.
+        <div className="banner info">
+          <Icon name="info" size={16} />
+          <span>Test mode: no AI key is set, so generated content is placeholder text. Add <code>ANTHROPIC_API_KEY</code> to switch on real AI.</span>
         </div>
       )}
       {me?.school?.blocked && (
-        <div className="alert" style={{ borderRadius: 0, textAlign: "center" }}>{me.school.blocked}</div>
+        <div className="banner bad"><Icon name="alert" size={16} /><span>{me.school.blocked}</span></div>
       )}
       {children}
     </>
@@ -141,8 +146,27 @@ export function Shell({ me, children }: { me: Me | null; children: ReactNode }) 
 
 export function Loading() {
   return (
-    <div className="page row" style={{ justifyContent: "center", paddingTop: 80 }}>
-      <div className="spinner dark" />
+    <div className="page-loading" aria-label="Loading">
+      <LogoMark size={36} className="logo pulse" />
+    </div>
+  );
+}
+
+export function initials(name: string) {
+  const p = name.trim().split(/\s+/);
+  return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase();
+}
+
+/** Signed-out pages: the form on one side, a live slide on the other. */
+export function AuthFrame({ brand, children, aside }: { brand?: Brand | null; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="auth">
+      <div className="auth-main">
+        <header className="auth-top"><BrandMark brand={brand} /></header>
+        <div className="auth-form">{children}</div>
+        <footer className="auth-foot small muted">{brand?.partner_name ? `Provided by ${brand.partner_name}` : "Made in India for Indian classrooms"}</footer>
+      </div>
+      {aside && <aside className="auth-aside">{aside}</aside>}
     </div>
   );
 }

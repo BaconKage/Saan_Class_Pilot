@@ -31,7 +31,7 @@ export default function Admin() {
   return (
     <Shell me={me}>
       <div className="page stack">
-        <h1>{role === "school_admin" ? "My school" : role === "partner_admin" ? "Partner admin" : "SAAN admin"}</h1>
+        <div><p className="eyebrow">Administration</p><h1 className="display">{role === "school_admin" ? "My school" : role === "partner_admin" ? "Partner admin" : "SAAN admin"}</h1></div>
         {notice && (
           <div className="alert good row" style={{ justifyContent: "space-between" }}>
             <span>{notice}</span>
@@ -40,7 +40,7 @@ export default function Admin() {
         )}
 
         {staff && (
-          <div className="row" style={{ alignItems: "stretch" }}>
+          <div className="stat-row">
             <Stat label="Schools" value={d.schools.length} />
             <Stat label="People with accounts" value={totals.users} />
             <Stat label="AI generations, 30 days" value={totals.gens} />
@@ -120,9 +120,9 @@ export default function Admin() {
 
 function Stat({ label, value, sub }: { label: string; value: any; sub?: string }) {
   return (
-    <div className="card" style={{ flex: "1 1 160px", margin: 0 }}>
-      <div className="small muted">{label}</div>
-      <div style={{ fontSize: "1.7rem", fontWeight: 800 }}>{value}</div>
+    <div className="card stat">
+      <div className="stat-label">{label}</div>
+      <div className="stat-value">{value}</div>
       {sub && <div className="small muted">{sub}</div>}
     </div>
   );

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, fmtDate, Loading, Shell, useMe } from "@/components/client";
 import { Rich } from "@/components/rich";
+import { Icon } from "@/components/icons";
 
 const BOARDS = [
   "CBSE (NCERT)", "ICSE", "Karnataka State Board", "Tamil Nadu State Board", "Maharashtra State Board",
@@ -19,9 +20,9 @@ const LANGUAGES = [
   "English", "Hindi", "Bilingual (English + Hindi)", "Kannada", "Tamil", "Telugu", "Malayalam", "Marathi", "Bengali", "Gujarati",
 ];
 const KINDS = [
-  { id: "lesson", icon: "🖥️", label: "Lesson slides", hint: "Visual slides with diagrams, formulas, activities and questions for the class" },
-  { id: "quiz", icon: "❓", label: "Quiz", hint: "Multiple-choice questions students answer live on their phones" },
-  { id: "recap", icon: "📝", label: "Class recap", hint: "Notes, homework and a WhatsApp message for parents" },
+  { id: "lesson", icon: "lesson", label: "Lesson slides", hint: "Visual slides with diagrams, formulas, activities and questions for the class" },
+  { id: "quiz", icon: "quiz", label: "Quiz", hint: "Multiple-choice questions students answer live on their phones" },
+  { id: "recap", icon: "recap", label: "Class recap", hint: "Notes, homework and a WhatsApp message for parents" },
 ] as const;
 const IDEAS: Record<string, string[]> = {
   Science: ["The water cycle", "Photosynthesis", "Light: reflection", "Acids, bases and salts"],
@@ -63,7 +64,7 @@ async function shrinkImage(file: File): Promise<File> {
 
 const sizeLabel = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const fileIcon = (f: File) =>
-  f.type.startsWith("image/") ? "🖼️" : /\.pdf$/i.test(f.name) ? "📕" : /\.pptx$/i.test(f.name) ? "📊" : /\.docx$/i.test(f.name) ? "📄" : "📃";
+  f.type.startsWith("image/") ? "image" : /\.pdf$/i.test(f.name) ? "file-pdf" : /\.pptx$/i.test(f.name) ? "file-slides" : "file";
 
 export default function Create() {
   const { me } = useMe();
@@ -159,16 +160,18 @@ export default function Create() {
       <div className="page grid2 wide-left">
         <form className="stack" onSubmit={submit}>
           <div>
-            <h1 style={{ marginBottom: 4 }}>What are we teaching today?</h1>
-            <p className="muted" style={{ margin: 0 }}>Hi {me.user.name.split(" ")[0]}! Pick what you need, and ClassPilot prepares it in about a minute.</p>
+            <p className="eyebrow">Good to see you, {me.user.name.split(" ")[0]}</p>
+            <h1 className="display">What are we teaching today?</h1>
+            <p className="muted lede">Pick what you need. It is ready in about a minute, in the language your class learns in.</p>
           </div>
 
           <section className="card stack">
-            <div className="step-label"><span>1</span> What do you want to make?</div>
+            <div className="step-label"><span>01</span> What do you want to make?</div>
             <div className="kind-cards">
               {KINDS.map((k) => (
                 <button type="button" key={k.id} className={`kind-card ${f.kind === k.id ? "on" : ""}`} onClick={() => setKind(k.id)}>
-                  <span className="kind-icon">{k.icon}</span>
+                  <span className="kind-icon"><Icon name={k.icon} size={22} /></span>
+                  <span className="kind-check"><Icon name="check" size={13} strokeWidth={2.6} /></span>
                   <span className="kind-label">{k.label}</span>
                   <span className="kind-hint">{k.hint}</span>
                 </button>
@@ -177,10 +180,10 @@ export default function Create() {
           </section>
 
           <section className="card stack">
-            <div className="step-label"><span>2</span> Start from</div>
+            <div className="step-label"><span>02</span> Start from</div>
             <div className="seg">
-              <button type="button" className={source === "topic" ? "on" : ""} onClick={() => setSource("topic")}>✨ A topic or chapter</button>
-              <button type="button" className={source === "material" ? "on" : ""} onClick={() => setSource("material")}>📎 My own material</button>
+              <button type="button" className={source === "topic" ? "on" : ""} onClick={() => setSource("topic")}><Icon name="book" size={17} />A topic or chapter</button>
+              <button type="button" className={source === "material" ? "on" : ""} onClick={() => setSource("material")}><Icon name="upload" size={17} />My own material</button>
             </div>
 
             {source === "topic" ? (
@@ -205,12 +208,12 @@ export default function Create() {
                   onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}
                   onClick={() => fileInput.current?.click()}
                 >
-                  <div className="dz-icon">📤</div>
+                  <div className="dz-icon"><Icon name="upload" size={24} /></div>
                   <div className="dz-title">Drop your files here, or click to choose</div>
                   <div className="dz-hint">Textbook pages (PDF or photos), your notes (Word), or your old slides (PowerPoint .pptx). Up to 6 files, 4 MB in total.</div>
                   <div className="row" style={{ justifyContent: "center", marginTop: 10 }} onClick={(e) => e.stopPropagation()}>
-                    <button type="button" className="secondary" onClick={() => fileInput.current?.click()}>Choose files</button>
-                    <button type="button" className="secondary" onClick={() => camInput.current?.click()}>📷 Take a photo</button>
+                    <button type="button" className="secondary" onClick={() => fileInput.current?.click()}><Icon name="file" size={16} />Choose files</button>
+                    <button type="button" className="secondary" onClick={() => camInput.current?.click()}><Icon name="camera" size={16} />Take a photo</button>
                   </div>
                   <input ref={fileInput} type="file" multiple hidden accept=".pdf,.docx,.pptx,.txt,.md,image/*"
                     onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
@@ -222,10 +225,10 @@ export default function Create() {
                   <div className="file-list">
                     {files.map((file, k) => (
                       <div key={k} className="file-row">
-                        <span className="file-icon">{fileIcon(file)}</span>
+                        <span className="file-icon"><Icon name={fileIcon(file)} size={18} /></span>
                         <span className="file-name">{file.name}</span>
                         <span className="muted small">{sizeLabel(file.size)}</span>
-                        <button type="button" className="ghost" onClick={() => setFiles(files.filter((_, j) => j !== k))} aria-label={`Remove ${file.name}`}>✕</button>
+                        <button type="button" className="ghost" onClick={() => setFiles(files.filter((_, j) => j !== k))} aria-label={`Remove ${file.name}`}><Icon name="x" size={16} /></button>
                       </div>
                     ))}
                     <div className={`size-meter ${tooBig ? "over" : ""}`}>
@@ -243,7 +246,7 @@ export default function Create() {
                     <textarea id="pasted" rows={5} value={pasted} onChange={(e) => setPasted(e.target.value)} />
                   </div>
                 ) : (
-                  <button type="button" className="linkish" onClick={() => setShowPaste(true)}>+ Paste text instead</button>
+                  <button type="button" className="linkish" onClick={() => setShowPaste(true)}><Icon name="plus" size={15} />Paste text instead</button>
                 )}
                 <div className="field">
                   <label htmlFor="topic2">Title <span className="muted">(optional, the AI can name it)</span></label>
@@ -254,7 +257,7 @@ export default function Create() {
           </section>
 
           <section className="card stack">
-            <div className="step-label"><span>3</span> Your class</div>
+            <div className="step-label"><span>03</span> Your class</div>
             <div className="fields4">
               <div className="field">
                 <label htmlFor="board">Board</label>
@@ -294,7 +297,7 @@ export default function Create() {
           {busy ? (
             <div className="card gen-progress">
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <b><span className="spinner dark" style={{ display: "inline-block", verticalAlign: "middle", marginRight: 10 }} />{stage}</b>
+                <b className="row" style={{ gap: 10 }}><span className="spinner dark" />{stage}</b>
                 <span className="muted">{secs}s</span>
               </div>
               <div className="size-meter" style={{ marginTop: 12 }}><i style={{ width: `${pct}%` }} /></div>
@@ -302,7 +305,7 @@ export default function Create() {
             </div>
           ) : (
             <button className="big full gen-btn" disabled={Boolean(me.school?.blocked) || (source === "material" && tooBig)}>
-              {kind.icon} Create {kind.label.toLowerCase()}
+              <Icon name={kind.icon} size={20} />Create {kind.label.toLowerCase()}<Icon name="arrow-right" size={18} className="nudge" />
             </button>
           )}
         </form>
@@ -310,21 +313,21 @@ export default function Create() {
         <aside className="card recent-panel">
           <div className="row" style={{ justifyContent: "space-between" }}>
             <h2 style={{ margin: 0 }}>Recent</h2>
-            <Link href="/app/library" className="small">Library →</Link>
+            <Link href="/app/library" className="small arrow-link">Library <Icon name="arrow-right" size={14} /></Link>
           </div>
           {recent.length === 0 ? (
             <div className="muted small stack" style={{ marginTop: 12 }}>
               <p>Nothing yet. A good first try:</p>
               <ol style={{ paddingLeft: 18 }}>
                 <li>Create a lesson on a chapter you teach this week.</li>
-                <li>Present it full screen. Try the ✏️ pen on the panel.</li>
+                <li>Present it full screen. Try the pen on the panel.</li>
                 <li>Click <b>Make quiz</b> and run it live on phones.</li>
               </ol>
             </div>
           ) : (
             recent.map((it) => (
               <Link key={it.id} href={`/app/item/${it.id}`} className="lib-item">
-                <span className={`kind-dot ${it.kind}`}>{it.kind === "lesson" ? "🖥️" : it.kind === "quiz" ? "❓" : "📝"}</span>
+                <span className={`kind-dot ${it.kind}`}><Icon name={it.kind} size={17} /></span>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <Rich className="t ellipsis" text={it.title} />
                   <span className="small muted ellipsis">Class {it.grade} · {it.subject} · {fmtDate(it.created_at)}</span>

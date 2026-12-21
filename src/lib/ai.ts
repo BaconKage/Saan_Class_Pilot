@@ -2,6 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { HttpError } from "./http";
 import type { MaterialPart } from "./material";
+import { SLIDE_ICONS } from "./slide-icons";
 
 export type Kind = "lesson" | "quiz" | "recap";
 
@@ -44,7 +45,7 @@ export const LAYOUTS = ["intro", "bullets", "cycle", "steps", "compare", "formul
 
 const slideSchema = obj({
   layout: { type: "string", enum: LAYOUTS },
-  icon: str,
+  icon: { type: "string", enum: SLIDE_ICONS },
   heading: str,
   subheading: str,
   points: strList,
@@ -102,15 +103,15 @@ Rules:
 const LESSON_LAYOUTS = `Choose the layout that best represents each slide's idea, and use at least 4 different layouts across the lesson:
 - intro (first slide only): icon, heading (lesson title), subheading = a hook question or everyday Indian situation, points = 0-2 short lines.
 - bullets: 2-4 points.
-- cycle: a repeating process (water cycle, life cycle, rock cycle, carbon cycle). steps = 3-6 stages, each title (1-3 words) and a short detail.
-- steps: a sequence or procedure (how a bill becomes law, method of an experiment). steps = 2-5, each title and detail.
+- cycle: a repeating process (water cycle, life cycle, rock cycle, carbon cycle). steps = 3-6 stages, each title (1-3 words) and a detail of at most about 10 words.
+- steps: a sequence or procedure (how a bill becomes law, method of an experiment, a reaction mechanism). steps = 2-5, each title (1-4 words) and a detail of at most about 14 words; put at most one short equation in a detail.
 - compare: differences between two things (plant vs animal cell, mass vs weight). compare.left_title, compare.right_title, compare.rows = 3-5 rows of left/right.
 - formula: a central formula or equation (Maths, Physics, Chemistry). formula.latex = the formula as raw LaTeX WITHOUT dollar signs (use \\ce{...} for chemical equations), formula.caption = what it means in one line, formula.terms = each symbol (LaTeX, no dollar signs) with its meaning. points = 0-2 lines on when to use it.
 - fact: one striking number or fact. fact.value (short, e.g. "71%" or "3 lakh km/s"), fact.label, points = 1-2 lines.
 - example: a worked example. subheading = the problem, steps = solution steps (title = short step name, detail = the working, with LaTeX), points = [the final answer in one line].
 - activity: a hands-on or think-pair-share activity. points = 2-4 instructions, activity_minutes = 2-10.
 - summary (last slide): points = 3-5 key takeaways.
-Every slide also has: icon = one emoji that fits the idea; ask_the_class = one question to ask aloud; board_activity = something a student does at the panel or the class does together (1-2 minutes); visual_idea = what the teacher could draw or show.
+Every slide also has: icon = the name from the allowed list that best fits the idea (for example flask for a chemistry experiment, sigma or calculator for algebra, landmark for civics, globe for geography); ask_the_class = one question to ask aloud; board_activity = something a student does at the panel or the class does together (1-2 minutes); visual_idea = what the teacher could draw or show.
 Fields a layout does not use must be empty: "" for text, [] for lists, 0 for activity_minutes, and empty strings/lists inside compare, formula and fact.`;
 
 function context(i: GenInput) {
@@ -268,16 +269,16 @@ function testModeContent(i: GenInput): GenResult {
     visual_idea: "Draw a simple labelled diagram.", ask_the_class: `Where have you seen ${t} around you?`,
   };
   const all = [
-    { ...empty, layout: "intro", icon: "🌱", heading: `${t} (sample)`, subheading: `TEST MODE${from}. Add ANTHROPIC_API_KEY for a real lesson.`, points: [`Class ${i.grade} · ${i.subject}`] },
-    { ...empty, layout: "bullets", icon: "📌", heading: "Key ideas", points: ["Sample point one with a fraction $\\frac{3}{4}$", "Sample point two with a power $x^2$", "Sample point three with water $\\ce{H2O}$"] },
-    { ...empty, layout: "cycle", icon: "🔄", heading: "A cycle", steps: [{ title: "Evaporation", detail: "Water turns into vapour" }, { title: "Condensation", detail: "Vapour forms clouds" }, { title: "Precipitation", detail: "Rain falls" }, { title: "Collection", detail: "Water gathers in rivers" }] },
-    { ...empty, layout: "formula", icon: "🧮", heading: "The formula", formula: { latex: "A = l \\times b", caption: "Area of a rectangle", terms: [{ symbol: "A", meaning: "area" }, { symbol: "l", meaning: "length" }, { symbol: "b", meaning: "breadth" }] }, points: ["Use it for any rectangular floor or field."] },
-    { ...empty, layout: "compare", icon: "⚖️", heading: "Compare", compare: { left_title: "Plant cell", right_title: "Animal cell", rows: [{ left: "Has a cell wall", right: "No cell wall" }, { left: "Has chloroplasts", right: "No chloroplasts" }, { left: "Large vacuole", right: "Small vacuoles" }] } },
-    { ...empty, layout: "example", icon: "✏️", heading: "Worked example", subheading: "A room is 5 m long and 4 m wide. Find its area.", steps: [{ title: "Write the formula", detail: "$A = l \\times b$" }, { title: "Substitute", detail: "$A = 5 \\times 4$" }, { title: "Calculate", detail: "$A = 20\\ \\text{m}^2$" }], points: ["Area $= 20\\ \\text{m}^2$"] },
-    { ...empty, layout: "fact", icon: "🌍", heading: "Did you know?", fact: { value: "71%", label: "of Earth's surface is covered by water" }, points: ["Only about 3% of it is fresh water."] },
-    { ...empty, layout: "steps", icon: "🧪", heading: "Steps of the experiment", steps: [{ title: "Take", detail: "Fill a glass with water" }, { title: "Heat", detail: "Warm it in the sun" }, { title: "Observe", detail: "See droplets on a cold lid" }] },
-    { ...empty, layout: "activity", icon: "🙋", heading: "Class activity", points: ["Work in pairs.", "List three places you see this at home.", "Share one with the class."], activity_minutes: 3 },
-    { ...empty, layout: "summary", icon: "✅", heading: "What we learned", points: ["Sample takeaway one", "Sample takeaway two", "Sample takeaway three"] },
+    { ...empty, layout: "intro", icon: "sprout", heading: `${t} (sample)`, subheading: `TEST MODE${from}. Add ANTHROPIC_API_KEY for a real lesson.`, points: [`Class ${i.grade} · ${i.subject}`] },
+    { ...empty, layout: "bullets", icon: "bulb", heading: "Key ideas", points: ["Sample point one with a fraction $\\frac{3}{4}$", "Sample point two with a power $x^2$", "Sample point three with water $\\ce{H2O}$"] },
+    { ...empty, layout: "cycle", icon: "cycle", heading: "A cycle", steps: [{ title: "Evaporation", detail: "Water turns into vapour" }, { title: "Condensation", detail: "Vapour forms clouds" }, { title: "Precipitation", detail: "Rain falls" }, { title: "Collection", detail: "Water gathers in rivers" }] },
+    { ...empty, layout: "formula", icon: "calculator", heading: "The formula", formula: { latex: "A = l \\times b", caption: "Area of a rectangle", terms: [{ symbol: "A", meaning: "area" }, { symbol: "l", meaning: "length" }, { symbol: "b", meaning: "breadth" }] }, points: ["Use it for any rectangular floor or field."] },
+    { ...empty, layout: "compare", icon: "scale", heading: "Compare", compare: { left_title: "Plant cell", right_title: "Animal cell", rows: [{ left: "Has a cell wall", right: "No cell wall" }, { left: "Has chloroplasts", right: "No chloroplasts" }, { left: "Large vacuole", right: "Small vacuoles" }] } },
+    { ...empty, layout: "example", icon: "pencil", heading: "Worked example", subheading: "A room is 5 m long and 4 m wide. Find its area.", steps: [{ title: "Write the formula", detail: "$A = l \\times b$" }, { title: "Substitute", detail: "$A = 5 \\times 4$" }, { title: "Calculate", detail: "$A = 20\\ \\text{m}^2$" }], points: ["Area $= 20\\ \\text{m}^2$"] },
+    { ...empty, layout: "fact", icon: "globe", heading: "Did you know?", fact: { value: "71%", label: "of Earth's surface is covered by water" }, points: ["Only about 3% of it is fresh water."] },
+    { ...empty, layout: "steps", icon: "flask", heading: "Steps of the experiment", steps: [{ title: "Take", detail: "Fill a glass with water" }, { title: "Heat", detail: "Warm it in the sun" }, { title: "Observe", detail: "See droplets on a cold lid" }] },
+    { ...empty, layout: "activity", icon: "hand", heading: "Class activity", points: ["Work in pairs.", "List three places you see this at home.", "Share one with the class."], activity_minutes: 3 },
+    { ...empty, layout: "summary", icon: "checklist", heading: "What we learned", points: ["Sample takeaway one", "Sample takeaway two", "Sample takeaway three"] },
   ];
   const n = clamp(i.count ?? 6, 3, 14);
   const slides = n >= all.length ? all : [...all.slice(0, n - 1), all[all.length - 1]];

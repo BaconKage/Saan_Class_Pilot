@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { api, Loading, Shell, useMe } from "@/components/client";
+import { api, initials, Loading, Shell, useMe } from "@/components/client";
 
 export default function Account() {
   const { me } = useMe();
@@ -22,13 +22,13 @@ export default function Account() {
   return (
     <Shell me={me}>
       <div className="narrow">
-        <div className="card stack">
-          <h1>My account</h1>
-          <p>
-            <b>{me.user.name}</b><br />
-            <span className="muted">{me.user.email}</span><br />
-            {me.school && <span className="muted">{me.school.name}</span>}
-          </p>
+        <div className="card account-card">
+          <span className="avatar xl">{initials(me.user.name)}</span>
+          <div>
+            <h1 style={{ margin: "0 0 2px" }}>{me.user.name}</h1>
+            <div className="muted">{me.user.email}</div>
+            {me.school && <div className="muted small">{me.school.name}</div>}
+          </div>
         </div>
         <form className="card stack" onSubmit={save}>
           <h2>Change password</h2>

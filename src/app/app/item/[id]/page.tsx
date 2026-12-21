@@ -4,6 +4,8 @@ import { useParams, useRouter } from "next/navigation";
 import { api, fmtDate, LETTERS, Loading, Shell, useMe } from "@/components/client";
 import { Presenter, SlideView, lessonSlides, type Slide } from "@/components/slides";
 import { plainText, Rich } from "@/components/rich";
+import { Icon, WhatsAppLogo } from "@/components/icons";
+import { SLIDE_ICONS, resolveSlideIcon } from "@/lib/slide-icons";
 
 export default function ItemPage() {
   const { me } = useMe();
@@ -61,15 +63,14 @@ export default function ItemPage() {
   }
 
   const meta = `Class ${item.grade} · ${item.subject}`;
-  const icon = item.kind === "lesson" ? "🖥️" : item.kind === "quiz" ? "❓" : "📝";
 
   return (
     <Shell me={me}>
       <div className="page">
         <div className="item-head noprint">
-          <span className={`kind-dot big ${item.kind}`}>{icon}</span>
+          <span className={`kind-dot big ${item.kind}`}><Icon name={item.kind} size={24} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h1 style={{ margin: "0 0 2px" }}><Rich text={item.title} /></h1>
+            <h1 className="item-title"><Rich text={item.title} /></h1>
             <div className="muted small">
               {item.board} · Class {item.grade} · {item.subject} · {item.language} · {fmtDate(item.created_at)}
               {item.author ? ` · ${item.author}` : ""}
@@ -84,22 +85,22 @@ export default function ItemPage() {
             {item.kind === "lesson" && (
               <>
                 <button className="secondary" disabled={!!busy} onClick={() => makeFrom("quiz")}>
-                  {busy === "quiz" ? <><span className="spinner dark" /> Making quiz…</> : "❓ Make quiz"}
+                  {busy === "quiz" ? <><span className="spinner dark" /> Making quiz…</> : <><Icon name="quiz" size={17} />Make quiz</>}
                 </button>
                 <button className="secondary" disabled={!!busy} onClick={() => makeFrom("recap")}>
-                  {busy === "recap" ? <><span className="spinner dark" /> Making recap…</> : "📝 Make recap"}
+                  {busy === "recap" ? <><span className="spinner dark" /> Making recap…</> : <><Icon name="recap" size={17} />Make recap</>}
                 </button>
               </>
             )}
             {item.kind === "quiz" && (
-              <button disabled={!!busy} onClick={startLive}>{busy === "live" ? "Starting…" : "▶ Start live quiz on phones"}</button>
+              <button disabled={!!busy} onClick={startLive}>{busy === "live" ? <><span className="spinner" /> Starting…</> : <><Icon name="play" size={16} />Start live quiz on phones</>}</button>
             )}
-            {item.can_edit && <button className="secondary" onClick={() => setEditing(true)}>✎ Edit</button>}
-            <button className="secondary" onClick={() => window.print()}>🖨 Print{item.kind === "lesson" ? " slides" : ""}</button>
+            {item.can_edit && <button className="secondary" onClick={() => setEditing(true)}><Icon name="edit" size={17} />Edit</button>}
+            <button className="secondary" onClick={() => window.print()}><Icon name="print" size={17} />Print{item.kind === "lesson" ? " slides" : ""}</button>
             <div style={{ flex: 1 }} />
             {item.can_edit && item.school_id && (
               <label className="share-toggle">
-                <input type="checkbox" checked={item.shared} onChange={toggleShare} />
+                <input type="checkbox" className="switch" checked={item.shared} onChange={toggleShare} />
                 Share with my school
               </label>
             )}
@@ -125,7 +126,7 @@ export default function ItemPage() {
 
         {item.can_edit && !editing && (
           <div className="noprint" style={{ marginTop: 30, textAlign: "right" }}>
-            <button className="danger" onClick={remove}>Delete</button>
+            <button className="danger ghost" onClick={remove}><Icon name="trash" size={16} />Delete</button>
           </div>
         )}
       </div>
@@ -173,10 +174,10 @@ function QuizPractice({ c }: { c: any }) {
       <div className="row noprint" style={{ marginTop: 18, justifyContent: "space-between" }}>
         <span className="small muted">Tap an answer on the panel to practise with the class. For phones, use “Start live quiz”.</span>
         {picked !== null && i < qs.length - 1 && (
-          <button className="big" onClick={() => { setI(i + 1); setPicked(null); }}>Next question ▶</button>
+          <button className="big" onClick={() => { setI(i + 1); setPicked(null); }}>Next question<Icon name="arrow-right" size={18} className="nudge" /></button>
         )}
         {picked !== null && i === qs.length - 1 && (
-          <button className="big secondary" onClick={() => { setI(0); setPicked(null); setScore(0); }}>Restart</button>
+          <button className="big secondary" onClick={() => { setI(0); setPicked(null); setScore(0); }}><Icon name="reset" size={17} />Restart</button>
         )}
       </div>
     </div>
@@ -195,7 +196,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         setTimeout(() => setDone(false), 1800);
       }}
     >
-      {done ? "Copied ✓" : label}
+      {done ? <><Icon name="check" size={16} strokeWidth={2.4} />Copied</> : <><Icon name="copy" size={16} />{label}</>}
     </button>
   );
 }
@@ -210,25 +211,25 @@ function RecapView({ c }: { c: any }) {
     <div className="recap-grid">
       <div className="card stack">
         <p className="recap-summary"><Rich text={c.summary} /></p>
-        <h3>📒 Notes for the notebook</h3>
+        <h3 className="h-icon"><Icon name="book" size={18} />Notes for the notebook</h3>
         <ol className="recap-notes">{(c.notes ?? []).map((n: string, k: number) => <li key={k}><Rich text={n} /></li>)}</ol>
-        <h3>🔑 Key words</h3>
+        <h3 className="h-icon"><Icon name="key" size={18} />Key words</h3>
         <div className="recap-terms">
           {(c.key_terms ?? []).map((t: any, k: number) => (
             <div key={k} className="recap-term"><b><Rich text={t.term} /></b><Rich className="rt-meaning" text={t.meaning} /></div>
           ))}
         </div>
-        <h3>🏠 Homework</h3>
+        <h3 className="h-icon"><Icon name="home" size={18} />Homework</h3>
         <ol>{(c.homework ?? []).map((h: string, k: number) => <li key={k}><Rich text={h} /></li>)}</ol>
         <div className="noprint"><CopyButton text={notesText} label="Copy notes and homework" /></div>
       </div>
       <div className="card stack">
-        <h3>💬 Message for parents</h3>
+        <h3 className="h-icon"><Icon name="chat" size={18} />Message for parents</h3>
         <div className="wa-bubble">{plainText(c.parent_message)}</div>
         <div className="row noprint">
           <CopyButton text={plainText(c.parent_message)} label="Copy for WhatsApp" />
-          <a className="btn secondary" href={`https://wa.me/?text=${encodeURIComponent(plainText(c.parent_message))}`} target="_blank" rel="noreferrer">
-            Open in WhatsApp
+          <a className="btn wa" href={`https://wa.me/?text=${encodeURIComponent(plainText(c.parent_message))}`} target="_blank" rel="noreferrer">
+            <WhatsAppLogo size={17} />Open in WhatsApp
           </a>
         </div>
       </div>
@@ -249,7 +250,7 @@ const LAYOUT_OPTIONS: [string, string][] = [
 
 function blankSlide(): Slide {
   return {
-    layout: "bullets", icon: "📌", heading: "New slide", subheading: "", points: ["First point"], steps: [],
+    layout: "bullets", icon: "bulb", heading: "New slide", subheading: "", points: ["First point"], steps: [],
     compare: { left_title: "", right_title: "", rows: [] }, formula: { latex: "", caption: "", terms: [] },
     fact: { value: "", label: "" }, activity_minutes: 0, ask_the_class: "", board_activity: "", visual_idea: "",
   };
@@ -311,7 +312,7 @@ function Editor({ item, meta, onCancel, onSave }: { item: any; meta: string; onC
               remove={() => upd((n) => n.slides.splice(k, 1))}
               duplicate={() => upd((n) => n.slides.splice(k + 1, 0, structuredClone(n.slides[k])))} />
           ))}
-          <button type="button" className="secondary" onClick={() => upd((n) => n.slides.push(blankSlide()))}>+ Add slide</button>
+          <button type="button" className="secondary" onClick={() => upd((n) => n.slides.push(blankSlide()))}><Icon name="plus" size={17} />Add slide</button>
         </>
       )}
 
@@ -368,16 +369,21 @@ function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
         <div className="row" style={{ justifyContent: "space-between" }}>
           <b>Slide {k + 1}</b>
           <div className="row" style={{ gap: 2 }}>
-            <button type="button" className="ghost" disabled={k === 0} onClick={() => move(-1)} title="Move up">↑</button>
-            <button type="button" className="ghost" disabled={k === count - 1} onClick={() => move(1)} title="Move down">↓</button>
+            <button type="button" className="ghost" disabled={k === 0} onClick={() => move(-1)} title="Move up" aria-label="Move up"><Icon name="chevron-up" size={17} /></button>
+            <button type="button" className="ghost" disabled={k === count - 1} onClick={() => move(1)} title="Move down" aria-label="Move down"><Icon name="chevron-down" size={17} /></button>
             <button type="button" className="ghost" onClick={duplicate}>Duplicate</button>
             <button type="button" className="ghost" onClick={remove}>Remove</button>
           </div>
         </div>
         <div className="row" style={{ flexWrap: "nowrap" }}>
-          <div className="field" style={{ width: 80 }}>
+          <div className="field" style={{ width: 190 }}>
             <label>Icon</label>
-            <input value={s.icon ?? ""} maxLength={4} onChange={(e) => set((x) => (x.icon = e.target.value))} style={{ textAlign: "center", fontSize: "1.3rem", padding: 6 }} />
+            <div className="icon-pick">
+              <span className="icon-pick-preview"><Icon name={resolveSlideIcon(s.icon, layout)} size={20} /></span>
+              <select value={resolveSlideIcon(s.icon, layout)} onChange={(e) => set((x) => (x.icon = e.target.value))}>
+                {SLIDE_ICONS.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </div>
           </div>
           <div className="field" style={{ flex: 1, marginTop: 0 }}>
             <label>Layout</label>
@@ -405,10 +411,10 @@ function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
               <div key={j} className="row" style={{ flexWrap: "nowrap", marginBottom: 6 }}>
                 <input placeholder="Title" value={st.title} style={{ width: "35%" }} onChange={(e) => set((x) => (x.steps[j].title = e.target.value))} />
                 <input placeholder="Detail" value={st.detail} style={{ flex: 1 }} onChange={(e) => set((x) => (x.steps[j].detail = e.target.value))} />
-                <button type="button" className="ghost" onClick={() => set((x) => x.steps.splice(j, 1))}>✕</button>
+                <button type="button" className="ghost" onClick={() => set((x) => x.steps.splice(j, 1))} aria-label="Remove step"><Icon name="x" size={16} /></button>
               </div>
             ))}
-            <button type="button" className="linkish" onClick={() => set((x) => (x.steps = [...(x.steps ?? []), { title: "", detail: "" }]))}>+ Add step</button>
+            <button type="button" className="linkish" onClick={() => set((x) => (x.steps = [...(x.steps ?? []), { title: "", detail: "" }]))}><Icon name="plus" size={15} />Add step</button>
           </div>
         )}
         {layout === "compare" && (
@@ -421,16 +427,16 @@ function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
               <div key={j} className="row" style={{ flexWrap: "nowrap", marginTop: 6 }}>
                 <input value={r.left} onChange={(e) => set((x) => (x.compare.rows[j].left = e.target.value))} />
                 <input value={r.right} onChange={(e) => set((x) => (x.compare.rows[j].right = e.target.value))} />
-                <button type="button" className="ghost" onClick={() => set((x) => x.compare.rows.splice(j, 1))}>✕</button>
+                <button type="button" className="ghost" onClick={() => set((x) => x.compare.rows.splice(j, 1))} aria-label="Remove row"><Icon name="x" size={16} /></button>
               </div>
             ))}
-            <button type="button" className="linkish" style={{ marginTop: 6 }} onClick={() => set((x) => { x.compare = { ...cmp, ...x.compare }; x.compare.rows = [...(x.compare.rows ?? []), { left: "", right: "" }]; })}>+ Add row</button>
+            <button type="button" className="linkish" style={{ marginTop: 6 }} onClick={() => set((x) => { x.compare = { ...cmp, ...x.compare }; x.compare.rows = [...(x.compare.rows ?? []), { left: "", right: "" }]; })}><Icon name="plus" size={15} />Add row</button>
           </div>
         )}
         {layout === "formula" && (
           <>
             <div className="field"><label>Formula (LaTeX, e.g. <code>A = l \times b</code>)</label>
-              <input value={fm.latex} onChange={(e) => set((x) => { x.formula = { ...fm, ...x.formula, latex: e.target.value }; })} style={{ fontFamily: "ui-monospace, Consolas, monospace" }} />
+              <input value={fm.latex} onChange={(e) => set((x) => { x.formula = { ...fm, ...x.formula, latex: e.target.value }; })} className="mono" />
             </div>
             <div className="field"><label>What it means</label>
               <input value={fm.caption} onChange={(e) => set((x) => { x.formula = { ...fm, ...x.formula, caption: e.target.value }; })} />
@@ -440,10 +446,10 @@ function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
                 <div key={j} className="row" style={{ flexWrap: "nowrap", marginBottom: 6 }}>
                   <input placeholder="Symbol" value={t.symbol} style={{ width: 110 }} onChange={(e) => set((x) => (x.formula.terms[j].symbol = e.target.value))} />
                   <input placeholder="Meaning" value={t.meaning} style={{ flex: 1 }} onChange={(e) => set((x) => (x.formula.terms[j].meaning = e.target.value))} />
-                  <button type="button" className="ghost" onClick={() => set((x) => x.formula.terms.splice(j, 1))}>✕</button>
+                  <button type="button" className="ghost" onClick={() => set((x) => x.formula.terms.splice(j, 1))} aria-label="Remove symbol"><Icon name="x" size={16} /></button>
                 </div>
               ))}
-              <button type="button" className="linkish" onClick={() => set((x) => { x.formula = { ...fm, ...x.formula }; x.formula.terms = [...(x.formula.terms ?? []), { symbol: "", meaning: "" }]; })}>+ Add symbol</button>
+              <button type="button" className="linkish" onClick={() => set((x) => { x.formula = { ...fm, ...x.formula }; x.formula.terms = [...(x.formula.terms ?? []), { symbol: "", meaning: "" }]; })}><Icon name="plus" size={15} />Add symbol</button>
             </div>
           </>
         )}

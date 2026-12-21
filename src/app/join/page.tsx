@@ -2,7 +2,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, BrandMark, useHostBrand } from "@/components/client";
+import { api, AuthFrame, useHostBrand } from "@/components/client";
+import { Icon } from "@/components/icons";
+import { SlideShowcase } from "@/components/showcase";
 
 export default function Join() {
   const brand = useHostBrand();
@@ -28,16 +30,16 @@ export default function Join() {
     }
   }
   return (
-    <>
-      <header className="topbar"><BrandMark brand={brand} /></header>
-      <div className="narrow">
-        <form className="card stack" onSubmit={submit}>
-          <h1>Join your school</h1>
-          <p className="muted">Create your teacher account with the school code your principal or SAAN gave you.</p>
+    <AuthFrame brand={brand} aside={<div className="aside-inner"><SlideShowcase compact /><p className="aside-quote">Your school&apos;s lessons, shared between colleagues and ready on every panel.</p></div>}>
+        <form className="stack" onSubmit={submit}>
+          <div>
+            <h1 className="display">Join your school</h1>
+            <p className="muted lede">Create your teacher account with the school code your principal or SAAN gave you.</p>
+          </div>
           {err && <div className="alert">{err}</div>}
           <div className="field">
             <label htmlFor="code">School code</label>
-            <input id="code" placeholder="e.g. DPS-7K3Q" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} required />
+            <input id="code" className="mono" placeholder="e.g. DPS-7K3Q" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} required />
           </div>
           <div className="field">
             <label htmlFor="name">Your name</label>
@@ -51,10 +53,9 @@ export default function Join() {
             <label htmlFor="pw">Choose a password (8+ characters)</label>
             <input id="pw" type="password" autoComplete="new-password" minLength={8} value={f.password} onChange={set("password")} required />
           </div>
-          <button className="full big" disabled={busy}>{busy ? "Creating your account…" : "Create account"}</button>
+          <button className="full big" disabled={busy}>{busy ? <><span className="spinner" />Creating your account…</> : <>Create account<Icon name="arrow-right" size={18} className="nudge" /></>}</button>
           <p className="small muted">Already have an account? <Link href="/login">Sign in</Link>.</p>
         </form>
-      </div>
-    </>
+    </AuthFrame>
   );
 }
