@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { api, LETTERS, Loading, Shell, useMe } from "@/components/client";
+import { Rich } from "@/components/rich";
 
 export default function LiveBoard() {
   const { me } = useMe();
@@ -91,20 +92,20 @@ export default function LiveBoard() {
                 <span className="muted">Question {s.current_q + 1} of {s.total}</span>
                 <span className="muted"><b style={{ fontSize: "1.4rem", color: "var(--ink)" }}>{s.answered}</b> / {s.players.length} answered · code {s.code}</span>
               </div>
-              <h2 style={{ marginTop: 10 }}>{s.question.question}</h2>
+              <h2 style={{ marginTop: 10 }}><Rich text={s.question.question} /></h2>
               <div className="options">
                 {s.question.options.map((o: string, k: number) => (
                   <div key={k} className={`opt ${reveal && k === s.question.answer_index ? "right" : ""}`} style={{ flexDirection: "column", alignItems: "stretch" }}>
                     <div className="row" style={{ flexWrap: "nowrap", gap: 14 }}>
                       <span className="letter">{LETTERS[k]}</span>
-                      <span style={{ flex: 1 }}>{o}</span>
+                      <span style={{ flex: 1 }}><Rich text={o} /></span>
                       {reveal && <span className="count">{s.counts[k]}</span>}
                     </div>
                     {reveal && <div className="bar"><i style={{ width: `${(100 * s.counts[k]) / max}%` }} /></div>}
                   </div>
                 ))}
               </div>
-              {reveal && <div className="alert good" style={{ marginTop: 16, fontSize: "1.15rem" }}>{s.question.explanation}</div>}
+              {reveal && <div className="alert good" style={{ marginTop: 16, fontSize: "1.15rem" }}><Rich text={s.question.explanation} /></div>}
               {reveal && s.leaderboard.length > 0 && (
                 <div className="chips" style={{ marginTop: 14 }}>
                   {s.leaderboard.slice(0, 5).map((p: any, k: number) => <span key={p.nickname}>{k + 1}. {p.nickname} · {p.score}</span>)}

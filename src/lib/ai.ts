@@ -1,6 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { HttpError } from "./http";
+import type { MaterialPart } from "./material";
 
 export type Kind = "lesson" | "quiz" | "recap";
 
@@ -14,6 +15,7 @@ export interface GenInput {
   notes?: string;
   count?: number; // slides or questions
   source?: unknown; // an existing lesson to build a quiz/recap from
+  material?: MaterialPart[]; // the teacher's own files or pasted text
 }
 
 export interface GenResult {
@@ -32,121 +34,132 @@ export function aiConfigured() {
 }
 
 // ---------- JSON schemas (structured outputs guarantee the shape) ----------
-const termSchema = {
-  type: "object",
-  properties: { term: { type: "string" }, meaning: { type: "string" } },
-  required: ["term", "meaning"],
-  additionalProperties: false,
-};
+const str = { type: "string" };
+const strList = { type: "array", items: str };
+function obj(properties: Record<string, unknown>) {
+  return { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
+}
+
+export const LAYOUTS = ["intro", "bullets", "cycle", "steps", "compare", "formula", "fact", "example", "activity", "summary"] as const;
+
+const slideSchema = obj({
+  layout: { type: "string", enum: LAYOUTS },
+  icon: str,
+  heading: str,
+  subheading: str,
+  points: strList,
+  steps: { type: "array", items: obj({ title: str, detail: str }) },
+  compare: obj({ left_title: str, right_title: str, rows: { type: "array", items: obj({ left: str, right: str }) } }),
+  formula: obj({ latex: str, caption: str, terms: { type: "array", items: obj({ symbol: str, meaning: str }) } }),
+  fact: obj({ value: str, label: str }),
+  activity_minutes: { type: "integer" },
+  ask_the_class: str,
+  board_activity: str,
+  visual_idea: str,
+});
+
+const termSchema = obj({ term: str, meaning: str });
 
 const SCHEMAS: Record<Kind, Record<string, unknown>> = {
-  lesson: {
-    type: "object",
-    properties: {
-      title: { type: "string" },
-      summary: { type: "string" },
-      learning_objectives: { type: "array", items: { type: "string" } },
-      slides: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            heading: { type: "string" },
-            points: { type: "array", items: { type: "string" } },
-            visual_idea: { type: "string" },
-            board_activity: { type: "string" },
-            ask_the_class: { type: "string" },
-          },
-          required: ["heading", "points", "visual_idea", "board_activity", "ask_the_class"],
-          additionalProperties: false,
-        },
-      },
-      key_terms: { type: "array", items: termSchema },
-      teacher_tips: { type: "array", items: { type: "string" } },
+  lesson: obj({
+    title: str,
+    summary: str,
+    learning_objectives: strList,
+    slides: { type: "array", items: slideSchema },
+    key_terms: { type: "array", items: termSchema },
+    teacher_tips: strList,
+  }),
+  quiz: obj({
+    title: str,
+    questions: {
+      type: "array",
+      items: obj({ question: str, options: strList, answer_index: { type: "integer" }, explanation: str }),
     },
-    required: ["title", "summary", "learning_objectives", "slides", "key_terms", "teacher_tips"],
-    additionalProperties: false,
-  },
-  quiz: {
-    type: "object",
-    properties: {
-      title: { type: "string" },
-      questions: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            question: { type: "string" },
-            options: { type: "array", items: { type: "string" } },
-            answer_index: { type: "integer" },
-            explanation: { type: "string" },
-          },
-          required: ["question", "options", "answer_index", "explanation"],
-          additionalProperties: false,
-        },
-      },
-    },
-    required: ["title", "questions"],
-    additionalProperties: false,
-  },
-  recap: {
-    type: "object",
-    properties: {
-      title: { type: "string" },
-      summary: { type: "string" },
-      notes: { type: "array", items: { type: "string" } },
-      key_terms: { type: "array", items: termSchema },
-      homework: { type: "array", items: { type: "string" } },
-      parent_message: { type: "string" },
-    },
-    required: ["title", "summary", "notes", "key_terms", "homework", "parent_message"],
-    additionalProperties: false,
-  },
+  }),
+  recap: obj({
+    title: str,
+    summary: str,
+    notes: strList,
+    key_terms: { type: "array", items: termSchema },
+    homework: strList,
+    parent_message: str,
+  }),
 };
 
 // ---------- Prompts ----------
-const SYSTEM = `You write classroom material for teachers in Indian schools. The teacher will show it on a large interactive panel at the front of the class, so it must be readable from the back row.
+const SYSTEM = `You write classroom material for teachers in Indian schools. The teacher shows it on a large interactive panel at the front of the class, so it must be readable from the back row and visually engaging.
 
 Rules:
 - Follow the named board's syllabus (CBSE/NCERT, ICSE, or the named state board) for the given class and subject. Match the depth and vocabulary of that class. Do not add content from higher classes.
-- Use Indian examples, names, places, festivals, food, money (₹) and units (metric) where examples help.
+- Use Indian examples, names, places, festivals, food, money (₹) and metric units where examples help.
 - Be factually careful. If a fact is uncertain, leave it out rather than guess.
-- Keep on-screen text short: slide points are at most about 15 words each.
-- Language: write all student-facing text in the requested language. For "Bilingual (English + Hindi)", write each line in English followed by the Hindi in brackets. For Indian languages, use the native script and simple, school-level words; keep standard scientific terms in English in brackets after the local word when that helps.
+- Keep on-screen text short: each point is at most about 15 words.
+- Mathematics and science notation: write every formula, equation, fraction, power, unit with exponent or symbol as LaTeX between single dollar signs, e.g. $\\frac{3}{4}$, $x^2 + 2x$, $9.8\\ \\text{m/s}^2$, $\\angle ABC = 90^\\circ$. Write chemical formulas and equations with mhchem inside dollar signs, e.g. $\\ce{H2O}$, $\\ce{6CO2 + 6H2O ->[sunlight] C6H12O6 + 6O2}$. Never use the dollar sign for money; use ₹.
+- Language: write all student-facing text in the requested language. For "Bilingual (English + Hindi)", write each line in English followed by the Hindi in brackets. For Indian languages, use the native script and simple school-level words; keep standard scientific terms in English in brackets after the local word when that helps. LaTeX stays as LaTeX.
 - Teacher-facing fields (board_activity, visual_idea, teacher_tips) may be in English unless the language is Hindi or another Indian language, in which case use that language.
 - No content that is unsafe or unsuitable for children.`;
 
-function userPrompt(i: GenInput): string {
-  const ctx = `Board: ${i.board}\nClass: ${i.grade}\nSubject: ${i.subject}\nLanguage: ${i.language}\nTopic / chapter: ${i.topic}${
+const LESSON_LAYOUTS = `Choose the layout that best represents each slide's idea, and use at least 4 different layouts across the lesson:
+- intro (first slide only): icon, heading (lesson title), subheading = a hook question or everyday Indian situation, points = 0-2 short lines.
+- bullets: 2-4 points.
+- cycle: a repeating process (water cycle, life cycle, rock cycle, carbon cycle). steps = 3-6 stages, each title (1-3 words) and a short detail.
+- steps: a sequence or procedure (how a bill becomes law, method of an experiment). steps = 2-5, each title and detail.
+- compare: differences between two things (plant vs animal cell, mass vs weight). compare.left_title, compare.right_title, compare.rows = 3-5 rows of left/right.
+- formula: a central formula or equation (Maths, Physics, Chemistry). formula.latex = the formula as raw LaTeX WITHOUT dollar signs (use \\ce{...} for chemical equations), formula.caption = what it means in one line, formula.terms = each symbol (LaTeX, no dollar signs) with its meaning. points = 0-2 lines on when to use it.
+- fact: one striking number or fact. fact.value (short, e.g. "71%" or "3 lakh km/s"), fact.label, points = 1-2 lines.
+- example: a worked example. subheading = the problem, steps = solution steps (title = short step name, detail = the working, with LaTeX), points = [the final answer in one line].
+- activity: a hands-on or think-pair-share activity. points = 2-4 instructions, activity_minutes = 2-10.
+- summary (last slide): points = 3-5 key takeaways.
+Every slide also has: icon = one emoji that fits the idea; ask_the_class = one question to ask aloud; board_activity = something a student does at the panel or the class does together (1-2 minutes); visual_idea = what the teacher could draw or show.
+Fields a layout does not use must be empty: "" for text, [] for lists, 0 for activity_minutes, and empty strings/lists inside compare, formula and fact.`;
+
+function context(i: GenInput) {
+  return `Board: ${i.board}\nClass: ${i.grade}\nSubject: ${i.subject}\nLanguage: ${i.language}\nTopic / chapter: ${i.topic || "(take it from the teacher's material)"}${
     i.notes ? `\nTeacher's notes: ${i.notes}` : ""
   }`;
+}
+
+const MATERIAL_RULE = `\n\nThe teacher has attached their own material above (textbook pages, notes, slides or a worksheet). Build from it: follow its content, order, examples and figures; keep its facts and definitions; simplify the language for the class where needed. Do not add topics the material does not cover, apart from a short hook and summary. If something in the material is unreadable, skip it rather than guess.`;
+
+function userPrompt(i: GenInput): string {
   const source = i.source ? `\n\nThe lesson that was taught (base your output on this):\n${JSON.stringify(i.source)}` : "";
+  const material = i.material?.length ? MATERIAL_RULE : "";
 
   if (i.kind === "lesson") {
-    const n = clamp(i.count ?? 6, 3, 12);
-    return `${ctx}\n\nCreate an interactive lesson with exactly ${n} slides for this class period (about 35-40 minutes).
-- Slide 1 hooks the class with a question or everyday Indian situation. The last slide sums up.
-- Each slide: a short heading, 2-4 short points, a visual_idea (what to draw or show on the panel), a board_activity (something a student does at the panel or the class does together, 1-2 minutes), and ask_the_class (one question to ask aloud).
-- Also give 3-4 learning objectives, 4-8 key terms with simple meanings, and 2-4 practical teacher tips (common misconceptions, timing).`;
+    const n = clamp(i.count ?? 6, 3, 14);
+    return `${context(i)}${material}\n\nCreate an interactive lesson with exactly ${n} slides for one class period (about 35-40 minutes).\n${LESSON_LAYOUTS}\nAlso give: title, a one-sentence summary, 3-4 learning objectives, 4-8 key terms with simple meanings, and 2-4 practical teacher tips (common misconceptions, timing).`;
   }
   if (i.kind === "quiz") {
     const n = clamp(i.count ?? 5, 3, 15);
-    return `${ctx}${source}\n\nCreate a quiz of exactly ${n} multiple-choice questions for students to answer on phones during class.
+    return `${context(i)}${source}${material}\n\nCreate a quiz of exactly ${n} multiple-choice questions for students to answer on phones during class.
 - Each question has exactly 4 short options; answer_index is 0-3 for the correct one. Vary the position of the correct answer.
-- Mix recall and understanding; one or two questions should apply the idea to an everyday situation.
+- Mix recall and understanding; one or two questions should apply the idea to an everyday situation. For Maths and Science, include calculation questions with LaTeX.
 - Options must be clearly right or wrong, with no "all of the above".
 - explanation: one or two sentences on why the answer is right, shown after the class answers.`;
   }
-  return `${ctx}${source}\n\nCreate an end-of-class recap.
+  return `${context(i)}${source}${material}\n\nCreate an end-of-class recap.
 - summary: 2-3 sentences on what was covered.
-- notes: 5-8 short notes students can copy into their notebooks.
+- notes: 5-8 short notes students can copy into their notebooks (include key formulas in LaTeX).
 - key_terms: 4-6 terms with simple meanings.
 - homework: 2-4 small tasks that take about 20 minutes in total, doable at home without special materials.
-- parent_message: a warm WhatsApp message (60-100 words) to parents saying what the class learned today and one simple way to help at home. Write it in the requested language (for Bilingual, English then Hindi). Do not include student names.`;
+- parent_message: a warm WhatsApp message (60-100 words) to parents saying what the class learned today and one simple way to help at home. Plain text only, no LaTeX. Write it in the requested language (for Bilingual, English then Hindi). Do not include student names.`;
 }
 
 function clamp(n: number, lo: number, hi: number) {
   return Math.max(lo, Math.min(hi, Math.round(Number(n) || lo)));
+}
+
+/** Turn the teacher's files into content blocks Claude can read (PDFs and images natively). */
+function materialBlocks(parts: MaterialPart[] = []): Anthropic.Beta.Messages.BetaContentBlockParam[] {
+  return parts.map((p) => {
+    if (p.type === "pdf") {
+      return { type: "document", title: p.name, source: { type: "base64", media_type: "application/pdf", data: p.data } };
+    }
+    if (p.type === "image") {
+      return { type: "image", source: { type: "base64", media_type: p.media_type, data: p.data } };
+    }
+    return { type: "document", title: p.name, source: { type: "text", media_type: "text/plain", data: p.text } };
+  });
 }
 
 // ---------- Claude call ----------
@@ -166,7 +179,9 @@ export async function generate(input: GenInput): Promise<GenResult> {
       model: MODEL,
       max_tokens: 64000,
       system: SYSTEM,
-      messages: [{ role: "user", content: userPrompt(input) }],
+      messages: [
+        { role: "user", content: [...materialBlocks(input.material), { type: "text", text: userPrompt(input) }] },
+      ],
       output_config: { effort: EFFORT, format: { type: "json_schema", schema: SCHEMAS[input.kind] } },
       // If a safety classifier wrongly declines (e.g. a biology chapter), the API retries on a fallback model.
       betas: ["server-side-fallback-2026-07-01"],
@@ -181,7 +196,7 @@ export async function generate(input: GenInput): Promise<GenResult> {
       throw new HttpError(429, "The AI service is busy. Please try again in a minute.");
     }
     if (err instanceof Anthropic.BadRequestError) {
-      throw new HttpError(400, `The AI request was rejected: ${err.message}`);
+      throw new HttpError(400, `The AI could not use this request or file: ${err.message}`);
     }
     if (err instanceof Anthropic.APIError) {
       throw new HttpError(502, `The AI service returned an error (${err.status}). Please try again.`);
@@ -224,48 +239,75 @@ function tidy(kind: Kind, c: any) {
       .map((qq: any) => ({ ...qq, options: (qq.options ?? []).slice(0, 4) }))
       .filter((qq: any) => qq.options.length >= 2 && qq.answer_index >= 0 && qq.answer_index < qq.options.length);
   }
+  if (kind === "lesson") {
+    c.slides = (c.slides ?? []).map((s: any) => ({
+      ...s,
+      layout: (LAYOUTS as readonly string[]).includes(s.layout) ? s.layout : "bullets",
+      points: (s.points ?? []).filter((p: string) => p && p.trim()),
+      steps: (s.steps ?? []).filter((x: any) => x && (x.title || x.detail)),
+    }));
+  }
   return c;
 }
 
-// ---------- Test mode (no API key) ----------
+// ---------- Test mode (no API key): a sample that shows every slide layout ----------
 function testModeContent(i: GenInput): GenResult {
-  const t = i.topic;
+  const t = i.topic || i.material?.[0]?.name || "Your topic";
+  // In test mode, show what was read from each file so uploads can be checked without the AI.
+  const from = i.material?.length
+    ? ` (built from: ${i.material
+        .map((m) => (m.type === "text" ? `${m.name}: "${m.text.replace(/\s+/g, " ").slice(0, 60)}"` : m.name))
+        .join(", ")})`
+    : "";
+  const empty = {
+    subheading: "", points: [], steps: [],
+    compare: { left_title: "", right_title: "", rows: [] },
+    formula: { latex: "", caption: "", terms: [] },
+    fact: { value: "", label: "" },
+    activity_minutes: 0, board_activity: "Invite one student to the panel to circle the key word.",
+    visual_idea: "Draw a simple labelled diagram.", ask_the_class: `Where have you seen ${t} around you?`,
+  };
+  const all = [
+    { ...empty, layout: "intro", icon: "🌱", heading: `${t} (sample)`, subheading: `TEST MODE${from}. Add ANTHROPIC_API_KEY for a real lesson.`, points: [`Class ${i.grade} · ${i.subject}`] },
+    { ...empty, layout: "bullets", icon: "📌", heading: "Key ideas", points: ["Sample point one with a fraction $\\frac{3}{4}$", "Sample point two with a power $x^2$", "Sample point three with water $\\ce{H2O}$"] },
+    { ...empty, layout: "cycle", icon: "🔄", heading: "A cycle", steps: [{ title: "Evaporation", detail: "Water turns into vapour" }, { title: "Condensation", detail: "Vapour forms clouds" }, { title: "Precipitation", detail: "Rain falls" }, { title: "Collection", detail: "Water gathers in rivers" }] },
+    { ...empty, layout: "formula", icon: "🧮", heading: "The formula", formula: { latex: "A = l \\times b", caption: "Area of a rectangle", terms: [{ symbol: "A", meaning: "area" }, { symbol: "l", meaning: "length" }, { symbol: "b", meaning: "breadth" }] }, points: ["Use it for any rectangular floor or field."] },
+    { ...empty, layout: "compare", icon: "⚖️", heading: "Compare", compare: { left_title: "Plant cell", right_title: "Animal cell", rows: [{ left: "Has a cell wall", right: "No cell wall" }, { left: "Has chloroplasts", right: "No chloroplasts" }, { left: "Large vacuole", right: "Small vacuoles" }] } },
+    { ...empty, layout: "example", icon: "✏️", heading: "Worked example", subheading: "A room is 5 m long and 4 m wide. Find its area.", steps: [{ title: "Write the formula", detail: "$A = l \\times b$" }, { title: "Substitute", detail: "$A = 5 \\times 4$" }, { title: "Calculate", detail: "$A = 20\\ \\text{m}^2$" }], points: ["Area $= 20\\ \\text{m}^2$"] },
+    { ...empty, layout: "fact", icon: "🌍", heading: "Did you know?", fact: { value: "71%", label: "of Earth's surface is covered by water" }, points: ["Only about 3% of it is fresh water."] },
+    { ...empty, layout: "steps", icon: "🧪", heading: "Steps of the experiment", steps: [{ title: "Take", detail: "Fill a glass with water" }, { title: "Heat", detail: "Warm it in the sun" }, { title: "Observe", detail: "See droplets on a cold lid" }] },
+    { ...empty, layout: "activity", icon: "🙋", heading: "Class activity", points: ["Work in pairs.", "List three places you see this at home.", "Share one with the class."], activity_minutes: 3 },
+    { ...empty, layout: "summary", icon: "✅", heading: "What we learned", points: ["Sample takeaway one", "Sample takeaway two", "Sample takeaway three"] },
+  ];
+  const n = clamp(i.count ?? 6, 3, 14);
+  const slides = n >= all.length ? all : [...all.slice(0, n - 1), all[all.length - 1]];
+
   let content: any;
   if (i.kind === "lesson") {
-    const n = clamp(i.count ?? 6, 3, 12);
     content = {
       title: `${t} (sample)`,
-      summary: `TEST MODE: this is placeholder content. Add ANTHROPIC_API_KEY to generate a real ${i.subject} lesson on "${t}" for Class ${i.grade}.`,
-      learning_objectives: [`Explain what ${t} means`, `Give an everyday example of ${t}`, `Answer questions about ${t}`],
-      slides: Array.from({ length: n }, (_, k) => ({
-        heading: k === 0 ? `What do you already know about ${t}?` : `${t}: part ${k}`,
-        points: [`Sample point ${k + 1}.1 about ${t}`, `Sample point ${k + 1}.2`, `Sample point ${k + 1}.3`],
-        visual_idea: `Draw a simple labelled diagram for part ${k + 1}.`,
-        board_activity: `Invite one student to the panel to circle the key word.`,
-        ask_the_class: `Where have you seen ${t} at home?`,
-      })),
-      key_terms: [
-        { term: t, meaning: "Sample meaning" },
-        { term: "Example term", meaning: "Sample meaning" },
-      ],
+      summary: `TEST MODE${from}: placeholder content showing every slide layout.`,
+      learning_objectives: [`Explain what ${t} means`, `Give an everyday example`, `Use the formula $A = l \\times b$`],
+      slides,
+      key_terms: [{ term: t, meaning: "Sample meaning" }, { term: "Area", meaning: "Space covered by a flat shape" }],
       teacher_tips: ["Sample tip: check for the common misconception early."],
     };
   } else if (i.kind === "quiz") {
-    const n = clamp(i.count ?? 5, 3, 15);
+    const qn = clamp(i.count ?? 5, 3, 15);
     content = {
       title: `Quiz: ${t} (sample)`,
-      questions: Array.from({ length: n }, (_, k) => ({
-        question: `Sample question ${k + 1} about ${t}?`,
-        options: ["Option A", "Option B", "Option C", "Option D"],
-        answer_index: k % 4,
+      questions: Array.from({ length: qn }, (_, k) => ({
+        question: k === 1 ? "What is $\\frac{1}{2} + \\frac{1}{4}$?" : `Sample question ${k + 1} about ${t}?`,
+        options: k === 1 ? ["$\\frac{3}{4}$", "$\\frac{2}{6}$", "$\\frac{1}{8}$", "$1$"] : ["Option A", "Option B", "Option C", "Option D"],
+        answer_index: k === 1 ? 0 : k % 4,
         explanation: "TEST MODE: placeholder explanation.",
       })),
     };
   } else {
     content = {
       title: `Recap: ${t} (sample)`,
-      summary: "TEST MODE: placeholder recap. Add ANTHROPIC_API_KEY for real content.",
-      notes: [`Sample note 1 about ${t}`, "Sample note 2", "Sample note 3"],
+      summary: `TEST MODE${from}: placeholder recap. Add ANTHROPIC_API_KEY for real content.`,
+      notes: [`Sample note 1 about ${t}`, "Area of a rectangle: $A = l \\times b$", "Water is $\\ce{H2O}$"],
       key_terms: [{ term: t, meaning: "Sample meaning" }],
       homework: ["Sample homework task 1", "Sample homework task 2"],
       parent_message: `Dear parents, today in Class ${i.grade} ${i.subject} we learned about ${t}. (Test mode sample message.)`,

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, fmtDate, Loading, Shell, useMe } from "@/components/client";
+import { Rich } from "@/components/rich";
 
 const BOARDS = [
   "CBSE (NCERT)", "ICSE", "Karnataka State Board", "Tamil Nadu State Board", "Maharashtra State Board",
@@ -18,24 +19,70 @@ const LANGUAGES = [
   "English", "Hindi", "Bilingual (English + Hindi)", "Kannada", "Tamil", "Telugu", "Malayalam", "Marathi", "Bengali", "Gujarati",
 ];
 const KINDS = [
-  { id: "lesson", label: "Lesson", hint: "Slides with board activities and questions for the class" },
-  { id: "quiz", label: "Quiz", hint: "Multiple-choice questions students answer on their phones" },
-  { id: "recap", label: "Recap", hint: "Class notes, homework and a parent message" },
+  { id: "lesson", icon: "🖥️", label: "Lesson slides", hint: "Visual slides with diagrams, formulas, activities and questions for the class" },
+  { id: "quiz", icon: "❓", label: "Quiz", hint: "Multiple-choice questions students answer live on their phones" },
+  { id: "recap", icon: "📝", label: "Class recap", hint: "Notes, homework and a WhatsApp message for parents" },
 ] as const;
+const IDEAS: Record<string, string[]> = {
+  Science: ["The water cycle", "Photosynthesis", "Light: reflection", "Acids, bases and salts"],
+  Mathematics: ["Fractions", "Area of rectangles and squares", "Linear equations in one variable", "Pythagoras theorem"],
+  "Social Science": ["The Mughal Empire", "Our Constitution", "Resources and development", "Water resources"],
+  Physics: ["Newton's laws of motion", "Ohm's law", "Work and energy"],
+  Chemistry: ["Chemical reactions and equations", "Periodic classification", "Carbon and its compounds"],
+  EVS: ["Parts of a plant", "Our water", "Food we eat"],
+};
+const STAGES = [
+  [0, "Reading the topic and planning the lesson…"],
+  [6, "Choosing the best layout for each slide…"],
+  [14, "Writing slides, examples and formulas…"],
+  [32, "Adding activities and questions for the class…"],
+  [50, "Final touches… almost there"],
+] as const;
+const MAX_TOTAL = 4.2 * 1024 * 1024;
 
 type Form = { kind: string; board: string; grade: string; subject: string; language: string; topic: string; notes: string; count: string };
+
+/** Shrink large photos in the browser so uploads stay small and fast. */
+async function shrinkImage(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
+  if (file.size < 500 * 1024 && file.type === "image/jpeg") return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    const blob: Blob | null = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+}
+
+const sizeLabel = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const fileIcon = (f: File) =>
+  f.type.startsWith("image/") ? "🖼️" : /\.pdf$/i.test(f.name) ? "📕" : /\.pptx$/i.test(f.name) ? "📊" : /\.docx$/i.test(f.name) ? "📄" : "📃";
 
 export default function Create() {
   const { me } = useMe();
   const router = useRouter();
   const [f, setF] = useState<Form>({
-    kind: "lesson", board: "CBSE (NCERT)", grade: "7", subject: "Science", language: "English", topic: "", notes: "", count: "6",
+    kind: "lesson", board: "CBSE (NCERT)", grade: "7", subject: "Science", language: "English", topic: "", notes: "", count: "7",
   });
+  const [source, setSource] = useState<"topic" | "material">("topic");
+  const [files, setFiles] = useState<File[]>([]);
+  const [pasted, setPasted] = useState("");
+  const [showPaste, setShowPaste] = useState(false);
+  const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
   const [secs, setSecs] = useState(0);
   const [err, setErr] = useState("");
   const [recent, setRecent] = useState<any[]>([]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const camInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
@@ -51,22 +98,49 @@ export default function Create() {
 
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: e.target.value });
+  const setKind = (kind: string) =>
+    setF({ ...f, kind, count: kind === "lesson" ? "7" : kind === "quiz" ? "5" : f.count });
 
-  function setKind(kind: string) {
-    setF({ ...f, kind, count: kind === "lesson" ? "6" : kind === "quiz" ? "5" : f.count });
+  async function addFiles(list: FileList | File[] | null) {
+    if (!list) return;
+    setErr("");
+    const incoming = await Promise.all(Array.from(list).map(shrinkImage));
+    setFiles((cur) => [...cur, ...incoming].slice(0, 6));
   }
+  const total = files.reduce((a, x) => a + x.size, 0) + new Blob([pasted]).size;
+  const tooBig = total > MAX_TOTAL;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
+    if (source === "material" && !files.length && !pasted.trim()) return setErr("Add a file or paste some text first.");
+    if (source === "material" && tooBig) return setErr("The files are too large. Keep the total under 4 MB.");
     setBusy(true);
     setSecs(0);
     timer.current = setInterval(() => setSecs((s) => s + 1), 1000);
     const { topic, notes, ...keep } = f;
     localStorage.setItem("cp_form", JSON.stringify(keep));
     try {
-      const r = await api<{ id: number }>("/api/generate", { body: { ...f, count: Number(f.count) || undefined } });
-      router.push(`/app/item/${r.id}`);
+      let id: number;
+      if (source === "material") {
+        const fd = new FormData();
+        Object.entries(f).forEach(([k, v]) => fd.append(k, v));
+        files.forEach((file) => fd.append("files", file));
+        fd.append("pasted", pasted);
+        const res = await fetch("/api/generate", { method: "POST", body: fd });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(
+            data?.error ||
+              (res.status === 413 ? "The files are too large. Keep the total under 4 MB." :
+               res.status === 504 ? "This took too long. Try fewer pages or slides." : `Request failed (${res.status}).`),
+          );
+        }
+        id = data.id;
+      } else {
+        id = (await api<{ id: number }>("/api/generate", { body: { ...f, count: Number(f.count) || undefined } })).id;
+      }
+      router.push(`/app/item/${id}`);
     } catch (e: any) {
       setErr(e.message);
       setBusy(false);
@@ -76,93 +150,190 @@ export default function Create() {
   }
 
   const kind = KINDS.find((k) => k.id === f.kind)!;
+  const stage = [...STAGES].reverse().find(([t]) => secs >= t)?.[1] ?? STAGES[0][1];
+  const pct = Math.min(95, Math.round(100 * (1 - Math.exp(-secs / 28))));
+  const ideas = IDEAS[f.subject] ?? [];
 
   return (
     <Shell me={me}>
-      <div className="page grid2">
-        <form className="card stack" onSubmit={submit}>
-          <h1>Create for your class</h1>
-          <div className="tabs" role="tablist">
-            {KINDS.map((k) => (
-              <button type="button" key={k.id} className={f.kind === k.id ? "on" : ""} onClick={() => setKind(k.id)}>
-                {k.label}
-              </button>
-            ))}
+      <div className="page grid2 wide-left">
+        <form className="stack" onSubmit={submit}>
+          <div>
+            <h1 style={{ marginBottom: 4 }}>What are we teaching today?</h1>
+            <p className="muted" style={{ margin: 0 }}>Hi {me.user.name.split(" ")[0]}! Pick what you need, and ClassPilot prepares it in about a minute.</p>
           </div>
-          <p className="muted small" style={{ marginTop: 6 }}>{kind.hint}</p>
-          <div className="fields2">
-            <div className="field">
-              <label>Board</label>
-              <select value={f.board} onChange={set("board")}>
-                {BOARDS.map((b) => <option key={b}>{b}</option>)}
-              </select>
+
+          <section className="card stack">
+            <div className="step-label"><span>1</span> What do you want to make?</div>
+            <div className="kind-cards">
+              {KINDS.map((k) => (
+                <button type="button" key={k.id} className={`kind-card ${f.kind === k.id ? "on" : ""}`} onClick={() => setKind(k.id)}>
+                  <span className="kind-icon">{k.icon}</span>
+                  <span className="kind-label">{k.label}</span>
+                  <span className="kind-hint">{k.hint}</span>
+                </button>
+              ))}
             </div>
-            <div className="field">
-              <label>Class</label>
-              <select value={f.grade} onChange={set("grade")}>
-                {CLASSES.map((c) => <option key={c} value={c}>Class {c}</option>)}
-              </select>
+          </section>
+
+          <section className="card stack">
+            <div className="step-label"><span>2</span> Start from</div>
+            <div className="seg">
+              <button type="button" className={source === "topic" ? "on" : ""} onClick={() => setSource("topic")}>✨ A topic or chapter</button>
+              <button type="button" className={source === "material" ? "on" : ""} onClick={() => setSource("material")}>📎 My own material</button>
             </div>
-          </div>
-          <div className="fields2">
-            <div className="field">
-              <label>Subject</label>
-              <input list="subjects" value={f.subject} onChange={set("subject")} required />
-              <datalist id="subjects">{SUBJECTS.map((s) => <option key={s} value={s} />)}</datalist>
+
+            {source === "topic" ? (
+              <>
+                <div className="field">
+                  <label htmlFor="topic">Chapter or topic</label>
+                  <input id="topic" className="input-lg" placeholder="e.g. The water cycle, Fractions, The Mughal Empire" value={f.topic} onChange={set("topic")} required maxLength={200} />
+                </div>
+                {ideas.length > 0 && !f.topic && (
+                  <div className="chips small">
+                    <span className="muted">Try:</span>
+                    {ideas.map((t) => <button type="button" key={t} className="chip" onClick={() => setF({ ...f, topic: t })}>{t}</button>)}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div
+                  className={`dropzone ${drag ? "drag" : ""}`}
+                  onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+                  onDragLeave={() => setDrag(false)}
+                  onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <div className="dz-icon">📤</div>
+                  <div className="dz-title">Drop your files here, or click to choose</div>
+                  <div className="dz-hint">Textbook pages (PDF or photos), your notes (Word), or your old slides (PowerPoint .pptx). Up to 6 files, 4 MB in total.</div>
+                  <div className="row" style={{ justifyContent: "center", marginTop: 10 }} onClick={(e) => e.stopPropagation()}>
+                    <button type="button" className="secondary" onClick={() => fileInput.current?.click()}>Choose files</button>
+                    <button type="button" className="secondary" onClick={() => camInput.current?.click()}>📷 Take a photo</button>
+                  </div>
+                  <input ref={fileInput} type="file" multiple hidden accept=".pdf,.docx,.pptx,.txt,.md,image/*"
+                    onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+                  <input ref={camInput} type="file" hidden accept="image/*" capture="environment"
+                    onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+                </div>
+
+                {files.length > 0 && (
+                  <div className="file-list">
+                    {files.map((file, k) => (
+                      <div key={k} className="file-row">
+                        <span className="file-icon">{fileIcon(file)}</span>
+                        <span className="file-name">{file.name}</span>
+                        <span className="muted small">{sizeLabel(file.size)}</span>
+                        <button type="button" className="ghost" onClick={() => setFiles(files.filter((_, j) => j !== k))} aria-label={`Remove ${file.name}`}>✕</button>
+                      </div>
+                    ))}
+                    <div className={`size-meter ${tooBig ? "over" : ""}`}>
+                      <i style={{ width: `${Math.min(100, (100 * total) / MAX_TOTAL)}%` }} />
+                    </div>
+                    <div className={`small ${tooBig ? "" : "muted"}`} style={tooBig ? { color: "var(--bad)" } : undefined}>
+                      {sizeLabel(total)} of 4 MB {tooBig && "· too large: remove a file or upload fewer pages"}
+                    </div>
+                  </div>
+                )}
+
+                {showPaste ? (
+                  <div className="field">
+                    <label htmlFor="pasted">Or paste text (notes, a passage, questions)</label>
+                    <textarea id="pasted" rows={5} value={pasted} onChange={(e) => setPasted(e.target.value)} />
+                  </div>
+                ) : (
+                  <button type="button" className="linkish" onClick={() => setShowPaste(true)}>+ Paste text instead</button>
+                )}
+                <div className="field">
+                  <label htmlFor="topic2">Title <span className="muted">(optional, the AI can name it)</span></label>
+                  <input id="topic2" placeholder="e.g. Chapter 4: Heat" value={f.topic} onChange={set("topic")} maxLength={200} />
+                </div>
+              </>
+            )}
+          </section>
+
+          <section className="card stack">
+            <div className="step-label"><span>3</span> Your class</div>
+            <div className="fields4">
+              <div className="field">
+                <label htmlFor="board">Board</label>
+                <select id="board" value={f.board} onChange={set("board")}>{BOARDS.map((b) => <option key={b}>{b}</option>)}</select>
+              </div>
+              <div className="field">
+                <label htmlFor="grade">Class</label>
+                <select id="grade" value={f.grade} onChange={set("grade")}>{CLASSES.map((c) => <option key={c} value={c}>Class {c}</option>)}</select>
+              </div>
+              <div className="field">
+                <label htmlFor="subject">Subject</label>
+                <input id="subject" list="subjects" value={f.subject} onChange={set("subject")} required />
+                <datalist id="subjects">{SUBJECTS.map((s) => <option key={s} value={s} />)}</datalist>
+              </div>
+              <div className="field">
+                <label htmlFor="language">Language</label>
+                <select id="language" value={f.language} onChange={set("language")}>{LANGUAGES.map((l) => <option key={l}>{l}</option>)}</select>
+              </div>
             </div>
-            <div className="field">
-              <label>Language</label>
-              <select value={f.language} onChange={set("language")}>
-                {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
-              </select>
+            <div className="fields2">
+              {f.kind !== "recap" && (
+                <div className="field">
+                  <label htmlFor="count">{f.kind === "lesson" ? "Slides" : "Questions"}</label>
+                  <select id="count" value={f.count} onChange={set("count")}>
+                    {(f.kind === "lesson" ? [5, 6, 7, 8, 10, 12] : [3, 5, 8, 10, 15]).map((n) => <option key={n}>{n}</option>)}
+                  </select>
+                </div>
+              )}
+              <div className="field">
+                <label htmlFor="notes">Notes for the AI <span className="muted">(optional)</span></label>
+                <input id="notes" placeholder="e.g. Weak class, use simple words" value={f.notes} onChange={set("notes")} maxLength={600} />
+              </div>
             </div>
-          </div>
-          <div className="field">
-            <label>Chapter or topic</label>
-            <input placeholder="e.g. The water cycle, Fractions, The Mughal Empire" value={f.topic} onChange={set("topic")} required maxLength={200} />
-          </div>
-          {f.kind !== "recap" && (
-            <div className="field">
-              <label>{f.kind === "lesson" ? "Number of slides" : "Number of questions"}</label>
-              <select value={f.count} onChange={set("count")}>
-                {(f.kind === "lesson" ? [4, 5, 6, 7, 8, 10] : [3, 5, 8, 10, 15]).map((n) => <option key={n}>{n}</option>)}
-              </select>
-            </div>
-          )}
-          <div className="field">
-            <label>Notes for the AI <span className="muted">(optional)</span></label>
-            <textarea placeholder="e.g. Weak class, use simple words. Include an activity with a glass of water." value={f.notes} onChange={set("notes")} maxLength={600} />
-          </div>
+          </section>
+
           {err && <div className="alert">{err}</div>}
-          <button className="big full" disabled={busy || Boolean(me.school?.blocked)}>
-            {busy ? (<><span className="spinner" /> Writing your {kind.label.toLowerCase()}… {secs}s</>) : `Generate ${kind.label.toLowerCase()}`}
-          </button>
-          {busy && <p className="small muted">This usually takes 20–60 seconds. Keep this page open.</p>}
+          {busy ? (
+            <div className="card gen-progress">
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <b><span className="spinner dark" style={{ display: "inline-block", verticalAlign: "middle", marginRight: 10 }} />{stage}</b>
+                <span className="muted">{secs}s</span>
+              </div>
+              <div className="size-meter" style={{ marginTop: 12 }}><i style={{ width: `${pct}%` }} /></div>
+              <p className="small muted" style={{ marginBottom: 0 }}>Usually 20–60 seconds{source === "material" ? ", a little longer for big files" : ""}. Keep this page open.</p>
+            </div>
+          ) : (
+            <button className="big full gen-btn" disabled={Boolean(me.school?.blocked) || (source === "material" && tooBig)}>
+              {kind.icon} Create {kind.label.toLowerCase()}
+            </button>
+          )}
         </form>
 
-        <div className="card">
+        <aside className="card recent-panel">
           <div className="row" style={{ justifyContent: "space-between" }}>
-            <h2>Recent</h2>
-            <Link href="/app/library" className="small">Open library →</Link>
+            <h2 style={{ margin: 0 }}>Recent</h2>
+            <Link href="/app/library" className="small">Library →</Link>
           </div>
           {recent.length === 0 ? (
-            <p className="muted">
-              Nothing yet. Generate your first lesson on the left. Tip: after a lesson, use <b>Make quiz</b> and{" "}
-              <b>Make recap</b> on the lesson page to build the rest of the class from it.
-            </p>
+            <div className="muted small stack" style={{ marginTop: 12 }}>
+              <p>Nothing yet. A good first try:</p>
+              <ol style={{ paddingLeft: 18 }}>
+                <li>Create a lesson on a chapter you teach this week.</li>
+                <li>Present it full screen. Try the ✏️ pen on the panel.</li>
+                <li>Click <b>Make quiz</b> and run it live on phones.</li>
+              </ol>
+            </div>
           ) : (
             recent.map((it) => (
               <Link key={it.id} href={`/app/item/${it.id}`} className="lib-item">
-                <span className={`pill ${it.kind}`}>{it.kind}</span>
-                <span style={{ flex: 1 }}>
-                  <span className="t">{it.title}</span><br />
-                  <span className="small muted">Class {it.grade} · {it.subject} · {it.language} · {fmtDate(it.created_at)}</span>
+                <span className={`kind-dot ${it.kind}`}>{it.kind === "lesson" ? "🖥️" : it.kind === "quiz" ? "❓" : "📝"}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <Rich className="t ellipsis" text={it.title} />
+                  <span className="small muted ellipsis">Class {it.grade} · {it.subject} · {fmtDate(it.created_at)}</span>
                 </span>
                 {it.test_mode && <span className="pill test">test</span>}
               </Link>
             ))
           )}
-        </div>
+        </aside>
       </div>
     </Shell>
   );

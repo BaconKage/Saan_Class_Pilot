@@ -2,7 +2,8 @@
 
 An AI teaching co-pilot for interactive panels. Teachers pick a board, class, subject, language and chapter, and get:
 
-- **Lessons**: 4–10 large slides with a board activity, a question for the class and a drawing idea on each, plus key words and teacher tips. Full screen, arrow keys and panel remotes work.
+- **Lessons**: professional slides in 10 layouts (title and hook, key points, cycle diagram, step-by-step process, comparison, formula, big fact, worked example, activity with a countdown timer, summary), plus key words and teacher tips. Maths and chemistry are typeset properly (fractions, powers, roots, chemical formulas like H₂O). Presenter: full screen, arrow keys and panel remotes, step-by-step reveal, a pen to write on slides, an all-slides overview, and 4 themes (Classic, Chalkboard, Night, Sunny).
+- **From the teacher's own material**: upload textbook pages (PDF or photos, including a phone photo), Word notes (.docx), old PowerPoint slides (.pptx), or paste text, and ClassPilot builds the lesson, quiz or recap from it. Up to 6 files and 4 MB per request (Vercel's limit); photos are shrunk in the browser first. Files are sent to the AI and not stored; only the file names are saved.
 - **Quizzes**: practise on the board, or run a **live quiz** where students join on their phones with a QR code or a 6-digit code.
 - **Recaps**: class notes, homework and a parent message, with "Copy for WhatsApp".
 - **Make quiz / Make recap** from any lesson in one click.
@@ -153,6 +154,8 @@ $env:BASE="http://localhost:3100"; $env:ADMIN_EMAIL="admin@example.com"; $env:AD
 - The per-school daily limit (default 60) caps the worst case.
 
 ## 6. Known limits of this version
+
+- Uploads are limited to about 4 MB per request by Vercel. For a whole textbook chapter, upload only the pages needed, or photos of them. Old .doc/.ppt files must be saved as .docx/.pptx or PDF first. A big PDF costs more AI tokens (roughly ₹0.5–1 extra per page, since each page is sent as text and as an image).
 - No offline mode: the panel needs internet to generate and to run live quizzes (presenting an already-open lesson keeps working).
 - No voice commands, handwriting recognition, PDF/PowerPoint export, Google/Microsoft sign-in or billing yet.
 - Live quiz uses polling every 1.5 s; good for one class per quiz, not for 1,000-student events.

@@ -12,11 +12,11 @@ function check(name, cond, extra = "") {
 
 function client() {
   let cookie = "";
-  return async function call(path, { method, body } = {}) {
+  return async function call(path, { method, body, form } = {}) {
     const res = await fetch(BASE + path, {
-      method: method ?? (body ? "POST" : "GET"),
+      method: method ?? (body || form ? "POST" : "GET"),
       headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      body: form ?? (body ? JSON.stringify(body) : undefined),
     });
     const set = res.headers.get("set-cookie");
     if (set) cookie = set.split(";")[0];
@@ -175,6 +175,54 @@ const res = await fetch(BASE + "/api/brand", { headers: { "x-forwarded-host": `e
 check("partner domain brands the sign-in page", (await res.json()).app_name === "SmartBoard AI");
 r = await admin("/api/admin/partners", { body: { name: "Bad", brand_color: "red" } });
 check("bad colour rejected", r.status === 400);
+
+console.log("Teacher's own material");
+{
+  const JSZip = (await import("jszip")).default;
+  const fields = { kind: "lesson", board: "CBSE (NCERT)", grade: "8", subject: "Science", language: "English", count: "6" };
+  const form = (files, pasted = "") => {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+    for (const [name, data, type] of files) fd.append("files", new Blob([data], { type }), name);
+    fd.append("pasted", pasted);
+    return fd;
+  };
+  r = await teacher2("/api/generate", { form: form([["heat-notes.txt", "Heat flows from a hotter object to a colder one. Conduction, convection, radiation.", "text/plain"]]) });
+  check("lesson from a text file (no topic needed)", r.status === 200 && r.data.id, JSON.stringify(r.data));
+  let it = (await teacher2(`/api/items/${r.data.id}`)).data?.item;
+  check("material file name saved", it?.source_name === "heat-notes.txt");
+  check("text was read", it?.content?.summary?.includes("Heat flows from a hotter"));
+  check("6 slides with layouts", it?.content?.slides?.length === 6 && it.content.slides.every((x) => x.layout));
+
+  const docx = new JSZip();
+  docx.file("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  docx.file("_rels/.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  docx.file("word/document.xml", '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Ohm law: V equals I times R</w:t></w:r></w:p></w:body></w:document>');
+  r = await teacher2("/api/generate", { form: form([["ohm.docx", await docx.generateAsync({ type: "uint8array" }), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]]) });
+  it = r.status === 200 ? (await teacher2(`/api/items/${r.data.id}`)).data?.item : null;
+  check("Word file read", it?.content?.summary?.includes("Ohm law: V equals I times R"), JSON.stringify(r.data));
+
+  const pptx = new JSZip();
+  pptx.file("ppt/slides/slide2.xml", '<p:sld xmlns:a="a" xmlns:p="p"><a:p><a:r><a:t>Second slide</a:t></a:r></a:p></p:sld>');
+  pptx.file("ppt/slides/slide1.xml", '<p:sld xmlns:a="a" xmlns:p="p"><a:p><a:r><a:t>Magnets &amp; poles</a:t></a:r></a:p></p:sld>');
+  r = await teacher2("/api/generate", { form: form([["magnets.pptx", await pptx.generateAsync({ type: "uint8array" }), "application/vnd.openxmlformats-officedocument.presentationml.presentation"]]) });
+  it = r.status === 200 ? (await teacher2(`/api/items/${r.data.id}`)).data?.item : null;
+  check("PowerPoint slides read in order", it?.content?.summary?.includes("--- Slide 1 --- Magnets & poles --- Slide 2"), JSON.stringify(it?.content?.summary ?? r.data));
+
+  const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+  r = await teacher2("/api/generate", { form: form([["page.png", png, "image/png"]], "Extra notes from the teacher") });
+  it = r.status === 200 ? (await teacher2(`/api/items/${r.data.id}`)).data?.item : null;
+  check("photo + pasted text accepted", it?.source_name === "page.png, Pasted text", JSON.stringify(r.data));
+
+  r = await teacher2("/api/generate", { form: form([["virus.exe", "MZ", "application/octet-stream"]]) });
+  check("unsupported file rejected", r.status === 400);
+  r = await teacher2("/api/generate", { form: form([["old.doc", "x", "application/msword"]]) });
+  check("old .doc explains how to fix", r.status === 400 && /docx/.test(r.data?.error));
+  r = await teacher2("/api/generate", { form: form([]) });
+  check("no files and no text rejected", r.status === 400);
+  r = await teacher2("/api/generate", { form: form([["empty.txt", "   ", "text/plain"]]) });
+  check("empty file rejected", r.status === 400);
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

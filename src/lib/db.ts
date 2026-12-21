@@ -114,6 +114,7 @@ const SCHEMA = [
     test_mode BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS source_name TEXT`,
   `CREATE INDEX IF NOT EXISTS items_school_idx ON items(school_id, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS usage_log (
     id SERIAL PRIMARY KEY,

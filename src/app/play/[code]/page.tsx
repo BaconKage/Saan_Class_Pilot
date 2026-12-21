@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api, LETTERS } from "@/components/client";
+import { Rich } from "@/components/rich";
 
 export default function PlayRoom() {
   const { code } = useParams<{ code: string }>();
@@ -69,7 +70,7 @@ export default function PlayRoom() {
       {(s.state === "question" || s.state === "reveal") && s.question && (
         <div className="card stack">
           <div className="muted small">Question {s.q_index + 1} of {s.total}</div>
-          <h2>{s.question.question}</h2>
+          <h2><Rich text={s.question.question} /></h2>
           <div className="stack">
             {s.question.options.map((o: string, k: number) => {
               const cls = reveal
@@ -79,7 +80,7 @@ export default function PlayRoom() {
                 <button key={k} className={`opt ${cls}`} disabled={s.my_choice !== null || reveal} onClick={() => answer(k)}
                   style={{ opacity: !reveal && s.my_choice !== null && k !== s.my_choice ? 0.5 : 1 }}>
                   <span className="letter" style={{ background: ["var(--opt-a)", "var(--opt-b)", "var(--opt-c)", "var(--opt-d)"][k] }}>{LETTERS[k]}</span>
-                  {o}
+                  <Rich text={o} />
                 </button>
               );
             })}

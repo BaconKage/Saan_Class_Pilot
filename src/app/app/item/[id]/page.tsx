@@ -1,7 +1,9 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api, fmtDate, LETTERS, Loading, Shell, useMe } from "@/components/client";
+import { Presenter, SlideView, lessonSlides, type Slide } from "@/components/slides";
+import { plainText, Rich } from "@/components/rich";
 
 export default function ItemPage() {
   const { me } = useMe();
@@ -58,52 +60,63 @@ export default function ItemPage() {
     load();
   }
 
+  const meta = `Class ${item.grade} · ${item.subject}`;
+  const icon = item.kind === "lesson" ? "🖥️" : item.kind === "quiz" ? "❓" : "📝";
+
   return (
     <Shell me={me}>
       <div className="page">
-        <div className="row noprint" style={{ justifyContent: "space-between", marginBottom: 14 }}>
-          <div>
-            <div className="row">
-              <span className={`pill ${item.kind}`}>{item.kind}</span>
-              {item.test_mode && <span className="pill test">test mode content</span>}
-            </div>
-            <h1 style={{ margin: "6px 0 2px" }}>{item.title}</h1>
+        <div className="item-head noprint">
+          <span className={`kind-dot big ${item.kind}`}>{icon}</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h1 style={{ margin: "0 0 2px" }}><Rich text={item.title} /></h1>
             <div className="muted small">
               {item.board} · Class {item.grade} · {item.subject} · {item.language} · {fmtDate(item.created_at)}
               {item.author ? ` · ${item.author}` : ""}
+              {item.source_name ? ` · from ${item.source_name}` : ""}
+              {item.test_mode && <span className="pill test" style={{ marginLeft: 8 }}>test mode content</span>}
             </div>
           </div>
-          <div className="row">
-            {item.kind === "lesson" && !editing && (
+        </div>
+
+        {!editing && (
+          <div className="item-toolbar noprint">
+            {item.kind === "lesson" && (
               <>
                 <button className="secondary" disabled={!!busy} onClick={() => makeFrom("quiz")}>
-                  {busy === "quiz" ? <><span className="spinner dark" /> Making quiz…</> : "Make quiz"}
+                  {busy === "quiz" ? <><span className="spinner dark" /> Making quiz…</> : "❓ Make quiz"}
                 </button>
                 <button className="secondary" disabled={!!busy} onClick={() => makeFrom("recap")}>
-                  {busy === "recap" ? <><span className="spinner dark" /> Making recap…</> : "Make recap"}
+                  {busy === "recap" ? <><span className="spinner dark" /> Making recap…</> : "📝 Make recap"}
                 </button>
               </>
             )}
-            {item.kind === "quiz" && !editing && (
-              <button disabled={!!busy} onClick={startLive}>
-                {busy === "live" ? "Starting…" : "▶ Start live quiz (phones)"}
-              </button>
+            {item.kind === "quiz" && (
+              <button disabled={!!busy} onClick={startLive}>{busy === "live" ? "Starting…" : "▶ Start live quiz on phones"}</button>
             )}
-            {item.can_edit && !editing && <button className="secondary" onClick={() => setEditing(true)}>Edit</button>}
-            <button className="secondary" onClick={() => window.print()}>Print</button>
+            {item.can_edit && <button className="secondary" onClick={() => setEditing(true)}>✎ Edit</button>}
+            <button className="secondary" onClick={() => window.print()}>🖨 Print{item.kind === "lesson" ? " slides" : ""}</button>
+            <div style={{ flex: 1 }} />
+            {item.can_edit && item.school_id && (
+              <label className="share-toggle">
+                <input type="checkbox" checked={item.shared} onChange={toggleShare} />
+                Share with my school
+              </label>
+            )}
           </div>
-        </div>
-        {item.can_edit && item.school_id && !editing && (
-          <label className="row small noprint" style={{ fontWeight: 500, marginBottom: 12, cursor: "pointer" }}>
-            <input type="checkbox" checked={item.shared} onChange={toggleShare} style={{ width: "auto" }} />
-            Share with my school (colleagues can use it from their library)
-          </label>
         )}
 
         {editing ? (
-          <Editor item={item} onCancel={() => setEditing(false)} onSave={saveEdits} />
+          <Editor item={item} meta={meta} onCancel={() => setEditing(false)} onSave={saveEdits} />
         ) : item.kind === "lesson" ? (
-          <LessonView c={item.content} />
+          <>
+            <Presenter lesson={item.content} meta={meta} />
+            <div className="print-only">
+              {lessonSlides(item.content).map((s, k, all) => (
+                <div key={k} className="stage th-classic"><SlideView s={s} index={k} total={all.length} meta={meta} /></div>
+              ))}
+            </div>
+          </>
         ) : item.kind === "quiz" ? (
           <QuizPractice c={item.content} />
         ) : (
@@ -117,97 +130,6 @@ export default function ItemPage() {
         )}
       </div>
     </Shell>
-  );
-}
-
-/* ---------------- Lesson presenter ---------------- */
-function LessonView({ c }: { c: any }) {
-  const slides: any[] = [
-    { kind: "title" },
-    ...(c.slides ?? []).map((s: any) => ({ kind: "slide", ...s })),
-    ...(c.key_terms?.length ? [{ kind: "terms" }] : []),
-  ];
-  const [i, setI] = useState(0);
-  const [fs, setFs] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const go = useCallback((d: number) => setI((x) => Math.max(0, Math.min(slides.length - 1, x + d))), [slides.length]);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); go(1); }
-      if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); go(-1); }
-      if (e.key === "f" || e.key === "F") toggleFs();
-      if (e.key === "Escape") setFs(false);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-  useEffect(() => {
-    const onChange = () => setFs(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
-  function toggleFs() {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else if (box.current?.requestFullscreen) box.current.requestFullscreen().catch(() => setFs((x) => !x));
-    else setFs((x) => !x);
-  }
-
-  const s = slides[i];
-  return (
-    <>
-      <div ref={box} className={`presenter ${fs ? "fs" : ""}`}>
-        <div className="slide">
-          {s.kind === "title" && (
-            <>
-              <div className="kicker">Today&apos;s lesson</div>
-              <h2>{c.title}</h2>
-              <p style={{ fontSize: "clamp(1.1rem, 2vw, 2rem)" }}>{c.summary}</p>
-              {c.learning_objectives?.length > 0 && (
-                <>
-                  <div className="kicker" style={{ marginTop: "3vh" }}>By the end of class you can</div>
-                  <ul>{c.learning_objectives.map((o: string, k: number) => <li key={k}>{o}</li>)}</ul>
-                </>
-              )}
-            </>
-          )}
-          {s.kind === "slide" && (
-            <>
-              <div className="kicker">Slide {i} of {(c.slides ?? []).length}</div>
-              <h2>{s.heading}</h2>
-              <ul>{(s.points ?? []).map((p: string, k: number) => <li key={k}>{p}</li>)}</ul>
-              <div className="extras">
-                {s.ask_the_class && <div className="extra ask"><b>Ask the class</b>{s.ask_the_class}</div>}
-                {s.board_activity && <div className="extra"><b>Board activity</b>{s.board_activity}</div>}
-                {s.visual_idea && <div className="extra"><b>Draw / show</b>{s.visual_idea}</div>}
-              </div>
-            </>
-          )}
-          {s.kind === "terms" && (
-            <>
-              <div className="kicker">Key words</div>
-              <h2>Words to remember</h2>
-              <ul>{c.key_terms.map((t: any, k: number) => <li key={k}><b>{t.term}</b>: {t.meaning}</li>)}</ul>
-            </>
-          )}
-        </div>
-        <div className="pbar">
-          <button className="secondary" onClick={() => go(-1)} disabled={i === 0}>◀ Back</button>
-          <div className="dots">{slides.map((_, k) => <span key={k} className={k === i ? "on" : ""} onClick={() => setI(k)} />)}</div>
-          <button className="secondary" onClick={toggleFs}>{fs ? "Exit full screen" : "⛶ Full screen"}</button>
-          <button onClick={() => go(1)} disabled={i === slides.length - 1}>Next ▶</button>
-        </div>
-      </div>
-      {c.teacher_tips?.length > 0 && (
-        <div className="card noprint" style={{ marginTop: 18 }}>
-          <h3>Teacher tips (not shown to the class)</h3>
-          <ul>{c.teacher_tips.map((t: string, k: number) => <li key={k}>{t}</li>)}</ul>
-          <p className="small muted">Keys: → or Page Down for next, ← for back, F for full screen. Most panel remotes and clickers work too.</p>
-        </div>
-      )}
-    </>
   );
 }
 
@@ -225,12 +147,13 @@ function QuizPractice({ c }: { c: any }) {
     if (k === qq.answer_index) setScore((s) => s + 1);
   }
   return (
-    <div className="card qboard">
+    <div className="card qboard quiz-board">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <span className="muted">Question {i + 1} of {qs.length} · Class score {score}</span>
-        <span className="small muted noprint">Practice on the board. For phones, use “Start live quiz”.</span>
+        <span className="pill">Question {i + 1} of {qs.length}</span>
+        <span className="muted">Class score <b>{score}</b></span>
       </div>
-      <h2 style={{ marginTop: 10 }}>{qq.question}</h2>
+      <div className="quiz-progress"><i style={{ width: `${((i + (picked !== null ? 1 : 0)) / qs.length) * 100}%` }} /></div>
+      <h2 style={{ marginTop: 14 }}><Rich text={qq.question} /></h2>
       <div className="options">
         {qq.options.map((o: string, k: number) => (
           <button
@@ -238,12 +161,17 @@ function QuizPractice({ c }: { c: any }) {
             className={`opt ${picked !== null && k === qq.answer_index ? "right" : ""} ${picked === k && k !== qq.answer_index ? "wrong" : ""}`}
             onClick={() => pick(k)}
           >
-            <span className="letter">{LETTERS[k]}</span>{o}
+            <span className="letter">{LETTERS[k]}</span><Rich text={o} />
           </button>
         ))}
       </div>
-      {picked !== null && <div className="alert good" style={{ marginTop: 16, fontSize: "1.1rem" }}>{qq.explanation}</div>}
-      <div className="row noprint" style={{ marginTop: 18, justifyContent: "flex-end" }}>
+      {picked !== null && (
+        <div className={`alert ${picked === qq.answer_index ? "good" : ""}`} style={{ marginTop: 16, fontSize: "1.1rem" }}>
+          <b>{picked === qq.answer_index ? "Correct! " : `The answer is ${LETTERS[qq.answer_index]}. `}</b><Rich text={qq.explanation} />
+        </div>
+      )}
+      <div className="row noprint" style={{ marginTop: 18, justifyContent: "space-between" }}>
+        <span className="small muted">Tap an answer on the panel to practise with the class. For phones, use “Start live quiz”.</span>
         {picked !== null && i < qs.length - 1 && (
           <button className="big" onClick={() => { setI(i + 1); setPicked(null); }}>Next question ▶</button>
         )}
@@ -273,28 +201,33 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 function RecapView({ c }: { c: any }) {
-  const notesText =
+  const notesText = plainText(
     `${c.title}\n\n${c.summary}\n\nNotes:\n${(c.notes ?? []).map((n: string, k: number) => `${k + 1}. ${n}`).join("\n")}` +
-    `\n\nKey words:\n${(c.key_terms ?? []).map((t: any) => `- ${t.term}: ${t.meaning}`).join("\n")}` +
-    `\n\nHomework:\n${(c.homework ?? []).map((h: string, k: number) => `${k + 1}. ${h}`).join("\n")}`;
+      `\n\nKey words:\n${(c.key_terms ?? []).map((t: any) => `- ${t.term}: ${t.meaning}`).join("\n")}` +
+      `\n\nHomework:\n${(c.homework ?? []).map((h: string, k: number) => `${k + 1}. ${h}`).join("\n")}`,
+  );
   return (
-    <div className="grid2" style={{ gridTemplateColumns: "1fr 1fr" }}>
+    <div className="recap-grid">
       <div className="card stack">
-        <p style={{ fontSize: "1.1rem" }}>{c.summary}</p>
-        <h3>Notes</h3>
-        <ol>{(c.notes ?? []).map((n: string, k: number) => <li key={k}>{n}</li>)}</ol>
-        <h3>Key words</h3>
-        <ul>{(c.key_terms ?? []).map((t: any, k: number) => <li key={k}><b>{t.term}</b>: {t.meaning}</li>)}</ul>
-        <h3>Homework</h3>
-        <ol>{(c.homework ?? []).map((h: string, k: number) => <li key={k}>{h}</li>)}</ol>
+        <p className="recap-summary"><Rich text={c.summary} /></p>
+        <h3>📒 Notes for the notebook</h3>
+        <ol className="recap-notes">{(c.notes ?? []).map((n: string, k: number) => <li key={k}><Rich text={n} /></li>)}</ol>
+        <h3>🔑 Key words</h3>
+        <div className="recap-terms">
+          {(c.key_terms ?? []).map((t: any, k: number) => (
+            <div key={k} className="recap-term"><b><Rich text={t.term} /></b><Rich className="rt-meaning" text={t.meaning} /></div>
+          ))}
+        </div>
+        <h3>🏠 Homework</h3>
+        <ol>{(c.homework ?? []).map((h: string, k: number) => <li key={k}><Rich text={h} /></li>)}</ol>
         <div className="noprint"><CopyButton text={notesText} label="Copy notes and homework" /></div>
       </div>
       <div className="card stack">
-        <h3>Message for parents</h3>
-        <p style={{ whiteSpace: "pre-wrap", background: "#e7f6ec", padding: 16, borderRadius: 12 }}>{c.parent_message}</p>
+        <h3>💬 Message for parents</h3>
+        <div className="wa-bubble">{plainText(c.parent_message)}</div>
         <div className="row noprint">
-          <CopyButton text={c.parent_message} label="Copy for WhatsApp" />
-          <a className="btn secondary" href={`https://wa.me/?text=${encodeURIComponent(c.parent_message)}`} target="_blank" rel="noreferrer">
+          <CopyButton text={plainText(c.parent_message)} label="Copy for WhatsApp" />
+          <a className="btn secondary" href={`https://wa.me/?text=${encodeURIComponent(plainText(c.parent_message))}`} target="_blank" rel="noreferrer">
             Open in WhatsApp
           </a>
         </div>
@@ -303,63 +236,96 @@ function RecapView({ c }: { c: any }) {
   );
 }
 
-/* ---------------- Editor ---------------- */
+/* ---------------- Editor (with live slide preview) ---------------- */
 const lines = (a: string[] | undefined) => (a ?? []).join("\n");
-const unlines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+const toLines = (s: string) => s.split("\n");
+const clean = (a: string[] | undefined) => (a ?? []).map((x) => x.trim()).filter(Boolean);
 
-function Editor({ item, onCancel, onSave }: { item: any; onCancel: () => void; onSave: (c: any) => Promise<void> }) {
+const LAYOUT_OPTIONS: [string, string][] = [
+  ["intro", "Title / hook"], ["bullets", "Key points"], ["cycle", "Cycle diagram"], ["steps", "Steps / process"],
+  ["compare", "Comparison"], ["formula", "Formula"], ["fact", "Big fact"], ["example", "Worked example"],
+  ["activity", "Activity + timer"], ["summary", "Summary"],
+];
+
+function blankSlide(): Slide {
+  return {
+    layout: "bullets", icon: "📌", heading: "New slide", subheading: "", points: ["First point"], steps: [],
+    compare: { left_title: "", right_title: "", rows: [] }, formula: { latex: "", caption: "", terms: [] },
+    fact: { value: "", label: "" }, activity_minutes: 0, ask_the_class: "", board_activity: "", visual_idea: "",
+  };
+}
+
+function Editor({ item, meta, onCancel, onSave }: { item: any; meta: string; onCancel: () => void; onSave: (c: any) => Promise<void> }) {
   const [c, setC] = useState<any>(() => structuredClone(item.content));
   const [saving, setSaving] = useState(false);
   const upd = (fn: (x: any) => void) => setC((prev: any) => { const n = structuredClone(prev); fn(n); return n; });
 
+  async function save() {
+    setSaving(true);
+    const out = structuredClone(c);
+    if (out.slides) {
+      out.slides.forEach((s: any) => {
+        s.points = clean(s.points);
+        s.steps = (s.steps ?? []).filter((x: any) => x.title?.trim() || x.detail?.trim());
+        if (s.compare) s.compare.rows = (s.compare.rows ?? []).filter((r: any) => r.left?.trim() || r.right?.trim());
+        if (s.formula) s.formula.terms = (s.formula.terms ?? []).filter((t: any) => t.symbol?.trim());
+      });
+    }
+    if (out.notes) out.notes = clean(out.notes);
+    if (out.homework) out.homework = clean(out.homework);
+    if (out.learning_objectives) out.learning_objectives = clean(out.learning_objectives);
+    try { await onSave(out); } catch (e: any) { alert(e.message); setSaving(false); }
+  }
+
+  const bar = (
+    <div className="row editor-bar">
+      <b style={{ flex: 1 }}>Editing: <Rich text={c.title} /></b>
+      <span className="small muted">Tip: write maths as <code>$\frac{"{"}1{"}"}{"{"}2{"}"}$</code> or <code>$x^2$</code>, chemistry as <code>$\ce{"{"}H2O{"}"}$</code></span>
+      <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
+      <button type="button" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save changes"}</button>
+    </div>
+  );
+
   return (
-    <div className="card stack">
-      <div className="field">
-        <label>Title</label>
-        <input value={c.title} onChange={(e) => upd((n) => (n.title = e.target.value))} />
+    <div className="stack">
+      {bar}
+      <div className="card stack">
+        <div className="field">
+          <label>Title</label>
+          <input value={c.title} onChange={(e) => upd((n) => (n.title = e.target.value))} />
+        </div>
+        {item.kind !== "quiz" && (
+          <div className="field">
+            <label>Summary</label>
+            <textarea rows={2} value={c.summary} onChange={(e) => upd((n) => (n.summary = e.target.value))} />
+          </div>
+        )}
       </div>
 
       {item.kind === "lesson" && (
         <>
-          <div className="field">
-            <label>Summary</label>
-            <textarea value={c.summary} onChange={(e) => upd((n) => (n.summary = e.target.value))} />
-          </div>
           {(c.slides ?? []).map((s: any, k: number) => (
-            <div key={k} className="edit-slide stack">
-              <div className="row" style={{ justifyContent: "space-between" }}>
-                <b>Slide {k + 1}</b>
-                <div className="row">
-                  <button type="button" className="ghost" disabled={k === 0} onClick={() => upd((n) => { const [x] = n.slides.splice(k, 1); n.slides.splice(k - 1, 0, x); })}>↑</button>
-                  <button type="button" className="ghost" disabled={k === c.slides.length - 1} onClick={() => upd((n) => { const [x] = n.slides.splice(k, 1); n.slides.splice(k + 1, 0, x); })}>↓</button>
-                  <button type="button" className="ghost" onClick={() => upd((n) => n.slides.splice(k, 1))}>Remove</button>
-                </div>
-              </div>
-              <input value={s.heading} onChange={(e) => upd((n) => (n.slides[k].heading = e.target.value))} />
-              <label>Points (one per line)</label>
-              <textarea value={lines(s.points)} onChange={(e) => upd((n) => (n.slides[k].points = e.target.value.split("\n")))} />
-              <div className="fields2">
-                <div className="field"><label>Ask the class</label><textarea value={s.ask_the_class} onChange={(e) => upd((n) => (n.slides[k].ask_the_class = e.target.value))} /></div>
-                <div className="field"><label>Board activity</label><textarea value={s.board_activity} onChange={(e) => upd((n) => (n.slides[k].board_activity = e.target.value))} /></div>
-              </div>
-            </div>
+            <SlideEditor key={k} s={s} k={k} count={c.slides.length} meta={meta}
+              set={(fn) => upd((n) => fn(n.slides[k]))}
+              move={(d) => upd((n) => { const [x] = n.slides.splice(k, 1); n.slides.splice(k + d, 0, x); })}
+              remove={() => upd((n) => n.slides.splice(k, 1))}
+              duplicate={() => upd((n) => n.slides.splice(k + 1, 0, structuredClone(n.slides[k])))} />
           ))}
-          <button type="button" className="secondary" onClick={() => upd((n) => n.slides.push({ heading: "New slide", points: [""], visual_idea: "", board_activity: "", ask_the_class: "" }))}>
-            + Add slide
-          </button>
+          <button type="button" className="secondary" onClick={() => upd((n) => n.slides.push(blankSlide()))}>+ Add slide</button>
         </>
       )}
 
       {item.kind === "quiz" &&
         (c.questions ?? []).map((qq: any, k: number) => (
-          <div key={k} className="edit-slide stack">
+          <div key={k} className="card stack">
             <div className="row" style={{ justifyContent: "space-between" }}>
               <b>Question {k + 1}</b>
               <button type="button" className="ghost" onClick={() => upd((n) => n.questions.splice(k, 1))}>Remove</button>
             </div>
             <input value={qq.question} onChange={(e) => upd((n) => (n.questions[k].question = e.target.value))} />
+            <div className="preview-line"><Rich text={qq.question} /></div>
             {qq.options.map((o: string, j: number) => (
-              <div key={j} className="row">
+              <div key={j} className="row" style={{ flexWrap: "nowrap" }}>
                 <input type="radio" name={`ans${k}`} checked={qq.answer_index === j} onChange={() => upd((n) => (n.questions[k].answer_index = j))} style={{ width: "auto" }} title="Correct answer" />
                 <b>{LETTERS[j]}</b>
                 <input value={o} onChange={(e) => upd((n) => (n.questions[k].options[j] = e.target.value))} style={{ flex: 1 }} />
@@ -371,30 +337,137 @@ function Editor({ item, onCancel, onSave }: { item: any; onCancel: () => void; o
         ))}
 
       {item.kind === "recap" && (
-        <>
-          <div className="field"><label>Summary</label><textarea value={c.summary} onChange={(e) => upd((n) => (n.summary = e.target.value))} /></div>
-          <div className="field"><label>Notes (one per line)</label><textarea rows={6} value={lines(c.notes)} onChange={(e) => upd((n) => (n.notes = e.target.value.split("\n")))} /></div>
-          <div className="field"><label>Homework (one per line)</label><textarea value={lines(c.homework)} onChange={(e) => upd((n) => (n.homework = e.target.value.split("\n")))} /></div>
+        <div className="card stack">
+          <div className="field"><label>Notes (one per line)</label><textarea rows={7} value={lines(c.notes)} onChange={(e) => upd((n) => (n.notes = toLines(e.target.value)))} /></div>
+          <div className="field"><label>Homework (one per line)</label><textarea rows={4} value={lines(c.homework)} onChange={(e) => upd((n) => (n.homework = toLines(e.target.value)))} /></div>
           <div className="field"><label>Parent message</label><textarea rows={5} value={c.parent_message} onChange={(e) => upd((n) => (n.parent_message = e.target.value))} /></div>
-        </>
+        </div>
       )}
+      {bar}
+    </div>
+  );
+}
 
-      <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button type="button" className="secondary" onClick={onCancel}>Cancel</button>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={async () => {
-            setSaving(true);
-            const clean = structuredClone(c);
-            if (clean.slides) clean.slides.forEach((s: any) => (s.points = unlines(lines(s.points))));
-            if (clean.notes) clean.notes = unlines(lines(clean.notes));
-            if (clean.homework) clean.homework = unlines(lines(clean.homework));
-            try { await onSave(clean); } catch (e: any) { alert(e.message); setSaving(false); }
-          }}
-        >
-          {saving ? "Saving…" : "Save changes"}
-        </button>
+function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
+  s: any; k: number; count: number; meta: string; set: (fn: (s: any) => void) => void;
+  move: (d: number) => void; remove: () => void; duplicate: () => void;
+}) {
+  const layout = s.layout || "bullets";
+  const steps: { title: string; detail: string }[] = s.steps ?? [];
+  const cmp = s.compare ?? { left_title: "", right_title: "", rows: [] };
+  const fm = s.formula ?? { latex: "", caption: "", terms: [] };
+  const usesPoints = ["intro", "bullets", "formula", "fact", "example", "activity", "summary"].includes(layout);
+  const usesSteps = ["cycle", "steps", "example"].includes(layout);
+  const pointsLabel =
+    layout === "example" ? "Final answer" : layout === "activity" ? "Instructions (one per line)" :
+    layout === "fact" || layout === "formula" ? "Extra lines (optional, one per line)" : "Points (one per line)";
+
+  return (
+    <div className="card slide-editor">
+      <div className="se-fields stack">
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <b>Slide {k + 1}</b>
+          <div className="row" style={{ gap: 2 }}>
+            <button type="button" className="ghost" disabled={k === 0} onClick={() => move(-1)} title="Move up">↑</button>
+            <button type="button" className="ghost" disabled={k === count - 1} onClick={() => move(1)} title="Move down">↓</button>
+            <button type="button" className="ghost" onClick={duplicate}>Duplicate</button>
+            <button type="button" className="ghost" onClick={remove}>Remove</button>
+          </div>
+        </div>
+        <div className="row" style={{ flexWrap: "nowrap" }}>
+          <div className="field" style={{ width: 80 }}>
+            <label>Icon</label>
+            <input value={s.icon ?? ""} maxLength={4} onChange={(e) => set((x) => (x.icon = e.target.value))} style={{ textAlign: "center", fontSize: "1.3rem", padding: 6 }} />
+          </div>
+          <div className="field" style={{ flex: 1, marginTop: 0 }}>
+            <label>Layout</label>
+            <select value={layout} onChange={(e) => set((x) => (x.layout = e.target.value))}>
+              {LAYOUT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="field"><label>Heading</label><input value={s.heading} onChange={(e) => set((x) => (x.heading = e.target.value))} /></div>
+        {(layout === "intro" || layout === "example" || layout === "bullets") && (
+          <div className="field">
+            <label>{layout === "example" ? "Problem" : layout === "intro" ? "Hook question" : "Subheading (optional)"}</label>
+            <textarea rows={2} value={s.subheading ?? ""} onChange={(e) => set((x) => (x.subheading = e.target.value))} />
+          </div>
+        )}
+        {usesPoints && (
+          <div className="field"><label>{pointsLabel}</label>
+            <textarea rows={layout === "example" ? 1 : 4} value={lines(s.points)} onChange={(e) => set((x) => (x.points = toLines(e.target.value)))} />
+          </div>
+        )}
+        {usesSteps && (
+          <div className="field">
+            <label>{layout === "cycle" ? "Stages" : layout === "example" ? "Solution steps" : "Steps"}</label>
+            {steps.map((st, j) => (
+              <div key={j} className="row" style={{ flexWrap: "nowrap", marginBottom: 6 }}>
+                <input placeholder="Title" value={st.title} style={{ width: "35%" }} onChange={(e) => set((x) => (x.steps[j].title = e.target.value))} />
+                <input placeholder="Detail" value={st.detail} style={{ flex: 1 }} onChange={(e) => set((x) => (x.steps[j].detail = e.target.value))} />
+                <button type="button" className="ghost" onClick={() => set((x) => x.steps.splice(j, 1))}>✕</button>
+              </div>
+            ))}
+            <button type="button" className="linkish" onClick={() => set((x) => (x.steps = [...(x.steps ?? []), { title: "", detail: "" }]))}>+ Add step</button>
+          </div>
+        )}
+        {layout === "compare" && (
+          <div className="field">
+            <div className="row" style={{ flexWrap: "nowrap" }}>
+              <input placeholder="Left title" value={cmp.left_title} onChange={(e) => set((x) => { x.compare = { ...cmp, ...x.compare, left_title: e.target.value }; })} />
+              <input placeholder="Right title" value={cmp.right_title} onChange={(e) => set((x) => { x.compare = { ...cmp, ...x.compare, right_title: e.target.value }; })} />
+            </div>
+            {cmp.rows.map((r: any, j: number) => (
+              <div key={j} className="row" style={{ flexWrap: "nowrap", marginTop: 6 }}>
+                <input value={r.left} onChange={(e) => set((x) => (x.compare.rows[j].left = e.target.value))} />
+                <input value={r.right} onChange={(e) => set((x) => (x.compare.rows[j].right = e.target.value))} />
+                <button type="button" className="ghost" onClick={() => set((x) => x.compare.rows.splice(j, 1))}>✕</button>
+              </div>
+            ))}
+            <button type="button" className="linkish" style={{ marginTop: 6 }} onClick={() => set((x) => { x.compare = { ...cmp, ...x.compare }; x.compare.rows = [...(x.compare.rows ?? []), { left: "", right: "" }]; })}>+ Add row</button>
+          </div>
+        )}
+        {layout === "formula" && (
+          <>
+            <div className="field"><label>Formula (LaTeX, e.g. <code>A = l \times b</code>)</label>
+              <input value={fm.latex} onChange={(e) => set((x) => { x.formula = { ...fm, ...x.formula, latex: e.target.value }; })} style={{ fontFamily: "ui-monospace, Consolas, monospace" }} />
+            </div>
+            <div className="field"><label>What it means</label>
+              <input value={fm.caption} onChange={(e) => set((x) => { x.formula = { ...fm, ...x.formula, caption: e.target.value }; })} />
+            </div>
+            <div className="field"><label>Symbols</label>
+              {fm.terms.map((t: any, j: number) => (
+                <div key={j} className="row" style={{ flexWrap: "nowrap", marginBottom: 6 }}>
+                  <input placeholder="Symbol" value={t.symbol} style={{ width: 110 }} onChange={(e) => set((x) => (x.formula.terms[j].symbol = e.target.value))} />
+                  <input placeholder="Meaning" value={t.meaning} style={{ flex: 1 }} onChange={(e) => set((x) => (x.formula.terms[j].meaning = e.target.value))} />
+                  <button type="button" className="ghost" onClick={() => set((x) => x.formula.terms.splice(j, 1))}>✕</button>
+                </div>
+              ))}
+              <button type="button" className="linkish" onClick={() => set((x) => { x.formula = { ...fm, ...x.formula }; x.formula.terms = [...(x.formula.terms ?? []), { symbol: "", meaning: "" }]; })}>+ Add symbol</button>
+            </div>
+          </>
+        )}
+        {layout === "fact" && (
+          <div className="row" style={{ flexWrap: "nowrap" }}>
+            <div className="field" style={{ width: 160 }}><label>Big value</label><input value={s.fact?.value ?? ""} onChange={(e) => set((x) => { x.fact = { label: "", ...x.fact, value: e.target.value }; })} /></div>
+            <div className="field" style={{ flex: 1, marginTop: 0 }}><label>Label</label><input value={s.fact?.label ?? ""} onChange={(e) => set((x) => { x.fact = { value: "", ...x.fact, label: e.target.value }; })} /></div>
+          </div>
+        )}
+        {layout === "activity" && (
+          <div className="field" style={{ width: 160 }}><label>Timer (minutes)</label>
+            <input type="number" min={1} max={30} value={s.activity_minutes || 3} onChange={(e) => set((x) => (x.activity_minutes = Number(e.target.value)))} />
+          </div>
+        )}
+        <div className="fields2">
+          <div className="field"><label>Ask the class</label><textarea rows={2} value={s.ask_the_class ?? ""} onChange={(e) => set((x) => (x.ask_the_class = e.target.value))} /></div>
+          <div className="field"><label>Board activity (teacher note)</label><textarea rows={2} value={s.board_activity ?? ""} onChange={(e) => set((x) => (x.board_activity = e.target.value))} /></div>
+        </div>
+      </div>
+      <div className="se-preview">
+        <div className="small muted" style={{ marginBottom: 6 }}>Live preview</div>
+        <div className="stage th-classic">
+          <SlideView s={{ ...s, layout, points: clean(s.points) }} index={k} total={count} meta={meta} />
+        </div>
       </div>
     </div>
   );

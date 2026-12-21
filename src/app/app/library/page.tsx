@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, fmtDate, Loading, Shell, useMe } from "@/components/client";
+import { Rich } from "@/components/rich";
 
 export default function Library() {
   const { me } = useMe();
@@ -27,8 +28,8 @@ export default function Library() {
   return (
     <Shell me={me}>
       <div className="page">
-        <div className="card">
-          <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+        <div className="stack">
+          <div className="row" style={{ justifyContent: "space-between" }}>
             <h1 style={{ margin: 0 }}>Library</h1>
             <Link href="/app" className="btn">+ Create new</Link>
           </div>
@@ -56,20 +57,27 @@ export default function Library() {
                 : "Nothing here yet."}
             </p>
           ) : (
-            shown.map((it) => (
-              <Link key={it.id} href={`/app/item/${it.id}`} className="lib-item">
-                <span className={`pill ${it.kind}`}>{it.kind}</span>
-                <span style={{ flex: 1 }}>
-                  <span className="t">{it.title}</span><br />
+            <div className="lib-grid">
+              {shown.map((it) => (
+                <Link key={it.id} href={`/app/item/${it.id}`} className={`lib-card ${it.kind}`}>
+                  <div className="row" style={{ justifyContent: "space-between" }}>
+                    <span className={`kind-dot ${it.kind}`}>{it.kind === "lesson" ? "🖥️" : it.kind === "quiz" ? "❓" : "📝"}</span>
+                    <span className="row" style={{ gap: 4 }}>
+                      {it.shared && <span className="pill">shared</span>}
+                      {it.test_mode && <span className="pill test">test</span>}
+                    </span>
+                  </div>
+                  <Rich className="t" text={it.title} />
                   <span className="small muted">
-                    {it.board} · Class {it.grade} · {it.subject} · {it.language} · {fmtDate(it.created_at)}
+                    {it.kind === "lesson" ? "Lesson" : it.kind === "quiz" ? "Quiz" : "Recap"} · Class {it.grade} · {it.subject}
+                  </span>
+                  <span className="small muted">
+                    {it.board} · {it.language} · {fmtDate(it.created_at)}
                     {scope === "school" && it.author ? ` · by ${it.author}` : ""}
                   </span>
-                </span>
-                {it.shared && <span className="pill">shared</span>}
-                {it.test_mode && <span className="pill test">test</span>}
-              </Link>
-            ))
+                </Link>
+              ))}
+            </div>
           )}
         </div>
       </div>
