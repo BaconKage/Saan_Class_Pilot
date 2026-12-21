@@ -1,0 +1,146 @@
+"use client";
+import Link from "next/link";
+import QRCode from "qrcode";
+import { useEffect, useRef, useState } from "react";
+import { useParams } from "next/navigation";
+import { api, LETTERS, Loading, Shell, useMe } from "@/components/client";
+
+export default function LiveBoard() {
+  const { me } = useMe();
+  const { code } = useParams<{ code: string }>();
+  const [s, setS] = useState<any>(null);
+  const [err, setErr] = useState("");
+  const [qr, setQr] = useState("");
+  const [joinUrl, setJoinUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const url = `${window.location.origin}/play?code=${code}`;
+    setJoinUrl(url);
+    QRCode.toDataURL(url, { width: 320, margin: 1 }).then(setQr).catch(() => {});
+  }, [code]);
+
+  useEffect(() => {
+    if (!me?.user) return;
+    let alive = true;
+    async function tick() {
+      try {
+        const d = await api(`/api/live/${code}`);
+        if (alive) { setS(d); setErr(""); }
+      } catch (e: any) {
+        if (alive) setErr(e.message);
+      }
+    }
+    tick();
+    const t = setInterval(tick, 1500);
+    return () => { alive = false; clearInterval(t); };
+  }, [me?.user, code]);
+
+  async function act(action: string) {
+    setBusy(true);
+    try {
+      await api(`/api/live/${code}`, { body: { action } });
+      setS(await api(`/api/live/${code}`));
+    } catch (e: any) {
+      alert(e.message);
+    }
+    setBusy(false);
+  }
+
+  if (!me?.user) return <Loading />;
+  if (err && !s) return <Shell me={me}><div className="page"><div className="alert">{err}</div></div></Shell>;
+  if (!s) return <Shell me={me}><Loading /></Shell>;
+
+  const host = joinUrl.replace(/^https?:\/\//, "").replace(/\?.*$/, "");
+  const max = Math.max(1, ...s.counts);
+  const reveal = s.state === "reveal";
+
+  return (
+    <Shell me={me}>
+      <div className="page">
+        <div className="row noprint" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>{s.title}</h2>
+          <div className="row">
+            <span className="muted">Code <b>{s.code}</b> · {s.players.length} joined</span>
+            <button className="secondary" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen?.())}>
+              ⛶ Full screen
+            </button>
+          </div>
+        </div>
+
+        <div ref={box} className="card" style={{ minHeight: "65vh", display: "flex", flexDirection: "column", overflow: "auto" }}>
+          {s.state === "lobby" && (
+            <div className="grid2" style={{ gridTemplateColumns: "auto 1fr", alignItems: "center", gap: 40, flex: 1 }}>
+              {qr && <img src={qr} alt="QR code to join" style={{ width: "min(34vh, 320px)", borderRadius: 12 }} />}
+              <div className="stack">
+                <div style={{ fontSize: "clamp(1.1rem,2vw,1.8rem)" }}>Scan the QR code, or go to <b>{host}</b> and enter</div>
+                <div className="bigcode">{s.code}</div>
+                <div className="muted">Students type only a nickname. No account or personal details.</div>
+                <div className="chips">
+                  {s.players.length === 0 ? <span className="muted">Waiting for students…</span> : s.players.map((p: string) => <span key={p}>{p}</span>)}
+                </div>
+                <div><button className="big" disabled={busy || s.total === 0} onClick={() => act("next")}>Start first question ▶</button></div>
+              </div>
+            </div>
+          )}
+
+          {(s.state === "question" || reveal) && s.question && (
+            <div className="qboard" style={{ flex: 1 }}>
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <span className="muted">Question {s.current_q + 1} of {s.total}</span>
+                <span className="muted"><b style={{ fontSize: "1.4rem", color: "var(--ink)" }}>{s.answered}</b> / {s.players.length} answered · code {s.code}</span>
+              </div>
+              <h2 style={{ marginTop: 10 }}>{s.question.question}</h2>
+              <div className="options">
+                {s.question.options.map((o: string, k: number) => (
+                  <div key={k} className={`opt ${reveal && k === s.question.answer_index ? "right" : ""}`} style={{ flexDirection: "column", alignItems: "stretch" }}>
+                    <div className="row" style={{ flexWrap: "nowrap", gap: 14 }}>
+                      <span className="letter">{LETTERS[k]}</span>
+                      <span style={{ flex: 1 }}>{o}</span>
+                      {reveal && <span className="count">{s.counts[k]}</span>}
+                    </div>
+                    {reveal && <div className="bar"><i style={{ width: `${(100 * s.counts[k]) / max}%` }} /></div>}
+                  </div>
+                ))}
+              </div>
+              {reveal && <div className="alert good" style={{ marginTop: 16, fontSize: "1.15rem" }}>{s.question.explanation}</div>}
+              {reveal && s.leaderboard.length > 0 && (
+                <div className="chips" style={{ marginTop: 14 }}>
+                  {s.leaderboard.slice(0, 5).map((p: any, k: number) => <span key={p.nickname}>{k + 1}. {p.nickname} · {p.score}</span>)}
+                </div>
+              )}
+              <div className="row noprint" style={{ justifyContent: "flex-end", marginTop: 18 }}>
+                {!reveal && <button className="big" disabled={busy} onClick={() => act("reveal")}>Show answer</button>}
+                {reveal && (
+                  <button className="big" disabled={busy} onClick={() => act("next")}>
+                    {s.current_q + 1 < s.total ? "Next question ▶" : "Finish and show winners"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {s.state === "ended" && (
+            <div className="stack" style={{ textAlign: "center", margin: "auto" }}>
+              <h1>🏆 Top scores</h1>
+              {s.leaderboard.length === 0 && <p className="muted">No answers were recorded.</p>}
+              {s.leaderboard.map((p: any, k: number) => (
+                <div key={p.nickname} style={{ fontSize: k < 3 ? "clamp(1.5rem,3vw,2.6rem)" : "1.3rem", fontWeight: k < 3 ? 800 : 600 }}>
+                  {["🥇", "🥈", "🥉"][k] ?? `${k + 1}.`} {p.nickname} <span className="muted">· {p.score}/{s.total}</span>
+                </div>
+              ))}
+              <p className="small muted">Student nicknames and answers are deleted automatically within 24 hours.</p>
+              <div><Link className="btn secondary" href="/app/library">Back to library</Link></div>
+            </div>
+          )}
+        </div>
+        {s.state !== "ended" && (
+          <div className="noprint" style={{ textAlign: "right", marginTop: 10 }}>
+            <button className="ghost" onClick={() => confirm("End this quiz now?") && act("end")}>End quiz</button>
+          </div>
+        )}
+      </div>
+    </Shell>
+  );
+}

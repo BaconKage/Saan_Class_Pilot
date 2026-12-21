@@ -1,0 +1,166 @@
+import "server-only";
+import bcrypt from "bcryptjs";
+
+/**
+ * One tiny query function for the whole app.
+ * - On Vercel (DATABASE_URL set): real Postgres via `pg` (Neon, Supabase, RDS... any Postgres).
+ * - Locally (no DATABASE_URL): PGlite, an embedded Postgres stored in ./.pglite. Same SQL, no install.
+ */
+type Row = Record<string, any>;
+type Runner = (text: string, params?: unknown[]) => Promise<Row[]>;
+
+const g = globalThis as unknown as { __cpRunner?: Promise<Runner>; __cpReady?: Promise<void> };
+
+async function makeRunner(): Promise<Runner> {
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  if (url) {
+    const { Pool } = await import("pg");
+    const local = /localhost|127\.0\.0\.1/.test(url);
+    const pool = new Pool({
+      connectionString: url,
+      max: 5,
+      ssl: local ? undefined : { rejectUnauthorized: false },
+    });
+    return async (text, params = []) => (await pool.query(text, params as any[])).rows;
+  }
+  if (process.env.VERCEL) {
+    throw new Error("DATABASE_URL is not set. In Vercel, add a Postgres database (Storage > Neon) to this project.");
+  }
+  const { PGlite } = await import("@electric-sql/pglite");
+  const db = new PGlite("./.pglite");
+  await db.waitReady;
+  return async (text, params = []) => (await db.query<Row>(text, params as any[])).rows;
+}
+
+async function runner(): Promise<Runner> {
+  if (!g.__cpRunner) g.__cpRunner = makeRunner();
+  return g.__cpRunner;
+}
+
+export async function q<T = Row>(text: string, params: unknown[] = []): Promise<T[]> {
+  await ready();
+  const run = await runner();
+  return (await run(text, params)) as T[];
+}
+
+export async function q1<T = Row>(text: string, params: unknown[] = []): Promise<T | null> {
+  const rows = await q<T>(text, params);
+  return rows[0] ?? null;
+}
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS partners (
+    id SERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    app_name TEXT NOT NULL DEFAULT 'ClassPilot',
+    brand_color TEXT NOT NULL DEFAULT '#0f766e',
+    logo_url TEXT,
+    domain TEXT UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS schools (
+    id SERIAL PRIMARY KEY,
+    partner_id INT REFERENCES partners(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    city TEXT,
+    board TEXT,
+    join_code TEXT UNIQUE NOT NULL,
+    pilot_ends DATE,
+    status TEXT NOT NULL DEFAULT 'active',
+    daily_limit INT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    school_id INT REFERENCES schools(id) ON DELETE CASCADE,
+    partner_id INT REFERENCES partners(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_login TIMESTAMPTZ
+  )`,
+  `CREATE TABLE IF NOT EXISTS items (
+    id SERIAL PRIMARY KEY,
+    school_id INT REFERENCES schools(id) ON DELETE CASCADE,
+    user_id INT REFERENCES users(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    board TEXT, grade TEXT, subject TEXT, language TEXT, topic TEXT,
+    content JSONB NOT NULL,
+    shared BOOLEAN NOT NULL DEFAULT false,
+    test_mode BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS items_school_idx ON items(school_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS usage_log (
+    id SERIAL PRIMARY KEY,
+    school_id INT REFERENCES schools(id) ON DELETE CASCADE,
+    user_id INT REFERENCES users(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL,
+    model TEXT,
+    input_tokens INT NOT NULL DEFAULT 0,
+    output_tokens INT NOT NULL DEFAULT 0,
+    seconds REAL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS usage_school_idx ON usage_log(school_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS quiz_sessions (
+    id SERIAL PRIMARY KEY,
+    code TEXT UNIQUE NOT NULL,
+    item_id INT REFERENCES items(id) ON DELETE CASCADE,
+    user_id INT REFERENCES users(id) ON DELETE CASCADE,
+    school_id INT REFERENCES schools(id) ON DELETE CASCADE,
+    current_q INT NOT NULL DEFAULT -1,
+    state TEXT NOT NULL DEFAULT 'lobby',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS quiz_players (
+    id SERIAL PRIMARY KEY,
+    session_id INT NOT NULL REFERENCES quiz_sessions(id) ON DELETE CASCADE,
+    nickname TEXT NOT NULL,
+    token TEXT UNIQUE NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (session_id, nickname)
+  )`,
+  `CREATE TABLE IF NOT EXISTS quiz_answers (
+    id SERIAL PRIMARY KEY,
+    session_id INT NOT NULL REFERENCES quiz_sessions(id) ON DELETE CASCADE,
+    player_id INT NOT NULL REFERENCES quiz_players(id) ON DELETE CASCADE,
+    q_index INT NOT NULL,
+    choice INT NOT NULL,
+    correct BOOLEAN NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (player_id, q_index)
+  )`,
+];
+
+async function migrate() {
+  const run = await runner();
+  for (const stmt of SCHEMA) await run(stmt);
+
+  // First start: create the SAAN admin from environment variables.
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD;
+  if (email && password) {
+    const existing = await run(`SELECT id FROM users WHERE email = $1`, [email]);
+    if (existing.length === 0) {
+      const hash = await bcrypt.hash(password, 10);
+      await run(
+        `INSERT INTO users (role, name, email, password_hash) VALUES ('saan_admin', 'SAAN Admin', $1, $2)`,
+        [email, hash],
+      );
+    }
+  }
+}
+
+export function ready(): Promise<void> {
+  if (!g.__cpReady) {
+    g.__cpReady = migrate().catch((err) => {
+      g.__cpReady = undefined; // retry on next request
+      throw err;
+    });
+  }
+  return g.__cpReady;
+}
