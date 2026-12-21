@@ -11,8 +11,23 @@ type Runner = (text: string, params?: unknown[]) => Promise<Row[]>;
 
 const g = globalThis as unknown as { __cpRunner?: Promise<Runner>; __cpReady?: Promise<void> };
 
+/**
+ * Find the database connection string. Vercel's Neon integration may add a prefix
+ * (e.g. STORAGE_DATABASE_URL), so accept any name ending in DATABASE_URL or POSTGRES_URL.
+ */
+function databaseUrl(): string | undefined {
+  const env = process.env;
+  if (env.DATABASE_URL) return env.DATABASE_URL;
+  if (env.POSTGRES_URL) return env.POSTGRES_URL;
+  for (const suffix of ["DATABASE_URL", "POSTGRES_URL"]) {
+    const key = Object.keys(env).find((k) => k.endsWith(`_${suffix}`) && env[k]);
+    if (key) return env[key];
+  }
+  return undefined;
+}
+
 async function makeRunner(): Promise<Runner> {
-  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  const url = databaseUrl();
   if (url) {
     const { Pool } = await import("pg");
     const local = /localhost|127\.0\.0\.1/.test(url);
@@ -24,7 +39,13 @@ async function makeRunner(): Promise<Runner> {
     return async (text, params = []) => (await pool.query(text, params as any[])).rows;
   }
   if (process.env.VERCEL) {
-    throw new Error("DATABASE_URL is not set. In Vercel, add a Postgres database (Storage > Neon) to this project.");
+    // List matching setting NAMES only (never values) to make the problem easy to diagnose.
+    const seen = Object.keys(process.env).filter((k) => /DATABASE|POSTGRES|PG/.test(k));
+    throw new Error(
+      "No database connection found. In Vercel, connect a Postgres database (Storage > Neon) to this project " +
+        "for the Production environment, then redeploy." +
+        (seen.length ? ` Database settings found: ${seen.join(", ")}.` : " No database settings are visible to this deployment."),
+    );
   }
   const { PGlite } = await import("@electric-sql/pglite");
   const db = new PGlite("./.pglite");
