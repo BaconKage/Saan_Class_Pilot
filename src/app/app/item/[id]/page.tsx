@@ -172,7 +172,7 @@ export default function ItemPage() {
               {item.kind === "recap" ? "AI can make mistakes. Read this before you share it with parents."
                 : item.kind !== "paper" && `AI can make mistakes. Read this ${item.kind} before you use it in class.`}
             </p>
-            <ReportMistake item={item} company={me.brand?.partner_name ? `${me.brand.partner_name} and SAAN` : "SAAN"} at={() => (item.kind === "lesson" || item.kind === "quiz" ? onScreen.current : null)} />
+            <ReportMistake item={item} company={[...new Set([me.brand?.partner_name, "SAAN"])].filter(Boolean).join(" and ")} at={() => (item.kind === "lesson" || item.kind === "quiz" ? onScreen.current : null)} />
             {item.can_edit && <button className="danger ghost" onClick={remove}><Icon name="trash" size={16} />Delete</button>}
           </div>
         )}
