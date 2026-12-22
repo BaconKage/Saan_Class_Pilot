@@ -1,5 +1,8 @@
 // End-to-end API check. Run against a server in TEST MODE (no ANTHROPIC_API_KEY) with a fresh database:
 //   BASE=http://localhost:3100 ADMIN_EMAIL=... ADMIN_PASSWORD=... node scripts/smoke-test.mjs
+// To test password reset emails too, start the server with
+//   RESEND_API_KEY=test MAIL_FROM=test@example.com RESEND_API_URL=http://localhost:3199/emails
+import http from "node:http";
 const BASE = process.env.BASE || "http://localhost:3000";
 const ADMIN = { email: process.env.ADMIN_EMAIL || "admin@example.com", password: process.env.ADMIN_PASSWORD || "change-me-now" };
 
@@ -105,6 +108,7 @@ console.log("Live quiz");
 r = await teacher("/api/live", { body: { item_id: quizId } });
 check("live quiz started", r.status === 200 && /^\d{6}$/.test(r.data.code), JSON.stringify(r.data));
 const code = r.data.code;
+await teacher(`/api/live/${code}`, { body: { action: "section", section: "B" } });
 r = await teacher2(`/api/live/${code}`);
 check("other teacher can't run this quiz", r.status === 403);
 const s1 = await anon("/api/play/join", { body: { code, nickname: "Riya" } });
@@ -131,6 +135,34 @@ check("after reveal: answer shown, first answer kept, score 1", r.data?.answer_i
 await teacher(`/api/live/${code}`, { body: { action: "end" } });
 r = await teacher(`/api/live/${code}`);
 check("leaderboard ranks Riya first", r.data?.state === "ended" && r.data.leaderboard[0]?.nickname === "Riya");
+
+console.log("Class progress and report");
+r = await teacher("/api/progress");
+let c0 = r.data?.concepts?.[0];
+check("quiz result kept as class totals (1 of 2 right)", r.data?.concepts?.length === 1 && c0.answered === 2 && c0.correct === 1, JSON.stringify(r.data));
+check("result carries class and section", c0?.grade === "7" && c0.section === "B" && c0.subject === "Science" && !!c0.concept);
+check("no nickname anywhere in the results", !JSON.stringify(r.data).includes("Riya") && !JSON.stringify(r.data).includes("Kabir"));
+await teacher(`/api/live/${code}`, { body: { action: "end" } });
+r = await teacher("/api/progress");
+check("ending twice does not count twice", r.data?.runs?.length === 1 && r.data.runs[0].players === 2);
+r = await principal("/api/progress");
+check("principal sees the school's results", r.data?.scope === "school" && r.data.runs.length === 1 && r.data.runs[0].teacher === "Asha Rao");
+r = await teacher2("/api/progress");
+check("another school's teacher sees none of it", r.status === 200 && r.data.concepts.length === 0 && r.data.runs.length === 0);
+r = await principal(`/api/progress?school=${other.id}`);
+check("principal can't read another school's results", r.status === 403);
+const month = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 7);
+r = await principal(`/api/report?month=${month}`);
+const asha = r.data?.teachers?.find((t) => t.name === "Asha Rao");
+check("monthly report counts each teacher's work", asha?.lessons === 1 && asha.quizzes === 1 && asha.recaps === 1 && asha.live === 1, JSON.stringify(r.data));
+check("monthly report totals and subjects", r.data?.runs?.players === 2 && r.data.bySubject[0]?.subject === "Science" && r.data.bySubject[0].n === 3);
+r = await principal("/api/report?month=2020-01");
+check("an old month is empty", r.status === 200 && r.data.byKind.length === 0 && r.data.concepts.length === 0);
+check("bad month rejected", (await principal("/api/report?month=2026-13")).status === 400);
+check("teacher can't open the report", (await teacher(`/api/report?month=${month}`)).status === 403);
+check("principal can't open another school's report", (await principal(`/api/report?month=${month}&school=${other.id}`)).status === 403);
+r = await anon("/api/cron/purge");
+check("clean-up job runs and keeps today's quiz", r.status === 200 && (await teacher(`/api/live/${code}`)).data?.state === "ended");
 
 console.log("Admin controls");
 r = await teacher("/api/admin/overview");
@@ -175,6 +207,60 @@ const res = await fetch(BASE + "/api/brand", { headers: { "x-forwarded-host": `e
 check("partner domain brands the sign-in page", (await res.json()).app_name === "SmartBoard AI");
 r = await admin("/api/admin/partners", { body: { name: "Bad", brand_color: "red" } });
 check("bad colour rejected", r.status === 400);
+
+console.log("Question papers and diagrams");
+for (const [grade, marks, target] of [["12", 70, 50], ["10", 80, 50], ["7", 40, 40], ["4", 20, 30]]) {
+  r = await teacher2("/api/generate", { body: { kind: "paper", ...base, grade, topic: "Heat; Light; Sound", count: marks } });
+  const p = r.status === 200 ? (await teacher2(`/api/items/${r.data.id}`)).data.item.content : null;
+  const qs = p?.sections?.flatMap((s) => s.questions) ?? [];
+  const total = qs.reduce((n, x) => n + x.marks, 0);
+  const comp = (100 * qs.filter((x) => x.competency).reduce((n, x) => n + x.marks, 0)) / (total || 1);
+  check(`Class ${grade}, ${marks} marks: adds up, ${Math.round(comp)}% competency`, total === marks && Math.abs(comp - target) <= 2, JSON.stringify(r.data));
+  check("  every question numbered and answered", qs.every((x, k) => x.n === k + 1 && x.answer) && qs.filter((x) => x.type === "mcq").every((x) => x.options.length === 4));
+}
+r = await teacher2("/api/generate", { body: { kind: "lesson", ...base, count: 14 } });
+{
+  const slides = (await teacher2(`/api/items/${r.data.id}`)).data.item.content.slides;
+  check("lesson can hold a labelled diagram", slides.some((s) => s.layout === "diagram" && s.diagram?.name === "plant-cell" && s.diagram.labels.length === 6));
+  check("lesson can hold a graph and a simulation", slides.some((s) => s.diagram?.name === "graph") && slides.some((s) => s.layout === "simulation" && s.simulation));
+}
+
+console.log("Passwords");
+{
+  const mails = [];
+  const box = http.createServer((q, s) => { let d = ""; q.on("data", (x) => (d += x)); q.on("end", () => { mails.push(JSON.parse(d)); s.end("{}"); }); }).listen(3199);
+  const email = `asha${stamp}@t.in`;
+  const phone = client();
+  await phone("/api/auth/login", { body: { email, password: "password123" } });
+  await new Promise((ok) => setTimeout(ok, 1100)); // sign-in times are kept to the second
+  r = await teacher("/api/auth/password", { body: { current: "password123", next: "password456" } });
+  check("changing the password keeps this device signed in", r.status === 200 && (await teacher("/api/items")).status === 200);
+  check("  and signs out the others", (await phone("/api/items")).status === 401);
+  const on = (await anon("/api/auth/forgot")).data?.configured;
+  r = await anon("/api/auth/forgot", { body: { email: `nobody${stamp}@t.in` } });
+  const r2 = await anon("/api/auth/forgot", { body: { email } });
+  check("reply is the same whether or not the email has an account", r.status === 200 && JSON.stringify(r.data) === JSON.stringify(r2.data));
+  if (on) {
+    await new Promise((ok) => setTimeout(ok, 1200));
+    check("one email sent, to the right person", mails.length === 1 && mails[0].to[0] === email, JSON.stringify(mails));
+    const link = mails[0]?.text.match(/https?:\/\/\S+/)?.[0] ?? "";
+    const token = link.split("#")[1];
+    check("link ignores a forged address", !link.includes("evil") && !!token);
+    const fresh = client();
+    check("short password rejected", (await fresh("/api/auth/reset", { body: { token, password: "short" } })).status === 400);
+    check("wrong token rejected", (await fresh("/api/auth/reset", { body: { token: "x" + token, password: "password789" } })).status === 400);
+    r = await fresh("/api/auth/reset", { body: { token, password: "password789" } });
+    check("reset works and signs in", r.status === 200 && (await fresh("/api/items")).status === 200, JSON.stringify(r.data));
+    check("link works only once", (await anon("/api/auth/reset", { body: { token, password: "password000" } })).status === 400);
+    check("old password no longer works", (await anon("/api/auth/login", { body: { email, password: "password456" } })).status === 401);
+    for (let k = 0; k < 5; k++) await fetch(BASE + "/api/auth/forgot", { method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-host": "evil.example" }, body: JSON.stringify({ email }) });
+    await new Promise((ok) => setTimeout(ok, 1500));
+    check("at most 3 emails an hour", mails.length <= 4, String(mails.length));
+    check("forged web address never reaches the email", mails.every((m) => !m.html.includes("evil")));
+    await teacher("/api/auth/login", { body: { email, password: "password789" } });
+  } else console.log("  (email is off: reset links not tested)");
+  box.close();
+}
 
 console.log("Teacher's own material");
 {

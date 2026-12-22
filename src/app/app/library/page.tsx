@@ -48,6 +48,7 @@ export default function Library() {
               <option value="all">All types</option>
               <option value="lesson">Lessons</option>
               <option value="quiz">Quizzes</option>
+              <option value="paper">Question papers</option>
               <option value="recap">Recaps</option>
             </select>
             <label className="search"><Icon name="search" size={17} /><input placeholder="Search by title, topic or subject" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
@@ -73,7 +74,7 @@ export default function Library() {
                   </div>
                   <Rich className="t" text={it.title} />
                   <span className="small muted">
-                    {it.kind === "lesson" ? "Lesson" : it.kind === "quiz" ? "Quiz" : "Recap"} · Class {it.grade} · {it.subject}
+                    {it.kind === "lesson" ? "Lesson" : it.kind === "quiz" ? "Quiz" : it.kind === "paper" ? "Question paper" : "Recap"} · Class {it.grade} · {it.subject}
                   </span>
                   <span className="small muted">
                     {it.board} · {it.language} · {fmtDate(it.created_at)}

@@ -2,7 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
-import { q1 } from "./db";
+import { q, q1 } from "./db";
 import { HttpError } from "./http";
 
 export type Role = "saan_admin" | "partner_admin" | "school_admin" | "teacher";
@@ -65,9 +65,11 @@ export async function currentUser(): Promise<SessionUser | null> {
     const { payload } = await jwtVerify(token, secret());
     const uid = Number(payload.uid);
     if (!uid) return null;
+    // A password change or reset signs out every device that signed in before it.
     return await q1<SessionUser>(
-      `SELECT id, role, name, email, school_id, partner_id FROM users WHERE id = $1`,
-      [uid],
+      `SELECT id, role, name, email, school_id, partner_id FROM users
+       WHERE id = $1 AND (password_changed_at IS NULL OR floor(extract(epoch FROM password_changed_at)) <= $2)`,
+      [uid, Number(payload.iat) || 0],
     );
   } catch {
     return null;
@@ -85,6 +87,13 @@ export async function requireUser(roles?: Role[]): Promise<SessionUser> {
 export function randomCode(len: number, alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789") {
   const bytes = crypto.getRandomValues(new Uint8Array(len));
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
+/** Sets a new password and ends every existing session of that user. */
+export async function setPassword(userId: number, password: string) {
+  // This server's clock, not the database's: it is compared with the sign-in time written by the same server.
+  await q(`UPDATE users SET password_hash = $1, password_changed_at = $2 WHERE id = $3`, [await hashPassword(password), new Date().toISOString(), userId]);
+  await q(`DELETE FROM password_resets WHERE user_id = $1`, [userId]);
 }
 
 export function tempPassword() {

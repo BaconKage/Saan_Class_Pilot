@@ -1,11 +1,15 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api, fmtDate, LETTERS, Loading, Shell, useMe } from "@/components/client";
 import { Presenter, SlideView, lessonSlides, type Slide } from "@/components/slides";
 import { plainText, Rich } from "@/components/rich";
 import { Icon, WhatsAppLogo } from "@/components/icons";
 import { SLIDE_ICONS, resolveSlideIcon } from "@/lib/slide-icons";
+import { cleanPaper, PaperEditor, PaperView } from "@/components/paper";
+import { ask, Menu, toast } from "@/components/ui";
+import { DATA_DIAGRAMS, DIAGRAM_IDS, diagramLabels, LIBRARY, type DiagramData } from "@/lib/diagrams";
+import { SIMS } from "@/lib/sims";
 
 export default function ItemPage() {
   const { me } = useMe();
@@ -15,6 +19,8 @@ export default function ItemPage() {
   const [err, setErr] = useState("");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [step, setStep] = useState("");
+  const printBox = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
     api(`/api/items/${id}`).then((d) => setItem(d.item)).catch((e) => setErr(e.message));
@@ -33,7 +39,7 @@ export default function ItemPage() {
       const r = await api<{ id: number }>("/api/generate", { body: { kind, from_item_id: item.id, language: item.language } });
       router.push(`/app/item/${r.id}`);
     } catch (e: any) {
-      alert(e.message);
+      toast(e.message, "bad");
       setBusy(null);
     }
   }
@@ -43,18 +49,41 @@ export default function ItemPage() {
       const r = await api<{ code: string }>("/api/live", { body: { item_id: item.id } });
       router.push(`/app/live/${r.code}`);
     } catch (e: any) {
-      alert(e.message);
+      toast(e.message, "bad");
       setBusy(null);
     }
   }
+  async function download(what: "pdf" | "pptx") {
+    if (!printBox.current) return;
+    setBusy("download");
+    setStep("");
+    const onStep = (n: number, of: number) => setStep(`${n} of ${of}`);
+    try {
+      const x = await import("@/lib/export-slides");
+      const title = plainText(item.title);
+      if (what === "pdf") await x.slidesPdf(printBox.current, title, onStep);
+      else await x.slidesPptx(printBox.current, lessonSlides(item.content), { title, meta, language: item.language }, onStep);
+      toast("Saved to your downloads.");
+    } catch (e) {
+      console.error(e);
+      toast("The file could not be made. Please try again.", "bad");
+    }
+    setBusy(null);
+  }
   async function toggleShare() {
-    await api(`/api/items/${item.id}`, { method: "PATCH", body: { shared: !item.shared } });
-    setItem({ ...item, shared: !item.shared });
+    try {
+      await api(`/api/items/${item.id}`, { method: "PATCH", body: { shared: !item.shared } });
+      setItem({ ...item, shared: !item.shared });
+      toast(item.shared ? "Only you can see this now." : "Shared with teachers in your school.");
+    } catch (e: any) { toast(e.message, "bad"); }
   }
   async function remove() {
-    if (!confirm("Delete this from your library? This can't be undone.")) return;
-    await api(`/api/items/${item.id}`, { method: "DELETE" });
-    router.replace("/app/library");
+    const ok = await ask({ title: "Delete this from your library?", body: <p>“<Rich text={item.title} />” will be deleted for good.{item.shared ? " Colleagues will lose it too." : ""}</p>, action: "Delete", danger: true });
+    if (!ok) return;
+    try {
+      await api(`/api/items/${item.id}`, { method: "DELETE" });
+      router.replace("/app/library");
+    } catch (e: any) { toast(e.message, "bad"); }
   }
   async function saveEdits(content: any) {
     await api(`/api/items/${item.id}`, { method: "PATCH", body: { content, title: content.title } });
@@ -96,7 +125,14 @@ export default function ItemPage() {
               <button disabled={!!busy} onClick={startLive}>{busy === "live" ? <><span className="spinner" /> Starting…</> : <><Icon name="play" size={16} />Start live quiz on phones</>}</button>
             )}
             {item.can_edit && <button className="secondary" onClick={() => setEditing(true)}><Icon name="edit" size={17} />Edit</button>}
-            <button className="secondary" onClick={() => window.print()}><Icon name="print" size={17} />Print{item.kind === "lesson" ? " slides" : ""}</button>
+            {item.kind === "lesson" && (
+              <Menu busy={!!busy} label={busy === "download" ? <><span className="spinner dark" />Preparing {step}</> : <><Icon name="download" size={17} />Download</>}>
+                <button onClick={() => download("pptx")}><b>PowerPoint</b><span>Text stays editable. Diagrams and formulas come as pictures.</span></button>
+                <button onClick={() => download("pdf")}><b>PDF</b><span>One slide per page, exactly as shown.</span></button>
+                <button onClick={() => window.print()}><b>Print</b><span>On paper, from this computer.</span></button>
+              </Menu>
+            )}
+            {(item.kind === "quiz" || item.kind === "recap") && <button className="secondary" onClick={() => window.print()}><Icon name="print" size={17} />Print</button>}
             <div style={{ flex: 1 }} />
             {item.can_edit && item.school_id && (
               <label className="share-toggle">
@@ -111,15 +147,17 @@ export default function ItemPage() {
           <Editor item={item} meta={meta} onCancel={() => setEditing(false)} onSave={saveEdits} />
         ) : item.kind === "lesson" ? (
           <>
-            <Presenter lesson={item.content} meta={meta} />
-            <div className="print-only">
+            <Presenter lesson={item.content} meta={meta} language={item.language} />
+            <div className="print-only" ref={printBox} aria-hidden inert>
               {lessonSlides(item.content).map((s, k, all) => (
-                <div key={k} className="stage th-classic"><SlideView s={s} index={k} total={all.length} meta={meta} /></div>
+                <div key={k} className="stage th-classic"><SlideView s={s} index={k} total={all.length} meta={meta} animate={false} /></div>
               ))}
             </div>
           </>
         ) : item.kind === "quiz" ? (
           <QuizPractice c={item.content} />
+        ) : item.kind === "paper" ? (
+          <PaperView paper={item.content} info={{ school: me.school?.name ?? "", grade: item.grade, subject: item.subject }} />
         ) : (
           <RecapView c={item.content} />
         )}
@@ -245,7 +283,7 @@ const clean = (a: string[] | undefined) => (a ?? []).map((x) => x.trim()).filter
 const LAYOUT_OPTIONS: [string, string][] = [
   ["intro", "Title / hook"], ["bullets", "Key points"], ["cycle", "Cycle diagram"], ["steps", "Steps / process"],
   ["compare", "Comparison"], ["formula", "Formula"], ["fact", "Big fact"], ["example", "Worked example"],
-  ["activity", "Activity + timer"], ["summary", "Summary"],
+  ["diagram", "Diagram or chart"], ["simulation", "Simulation"], ["activity", "Activity + timer"], ["summary", "Summary"],
 ];
 
 function blankSlide(): Slide {
@@ -272,10 +310,11 @@ function Editor({ item, meta, onCancel, onSave }: { item: any; meta: string; onC
         if (s.formula) s.formula.terms = (s.formula.terms ?? []).filter((t: any) => t.symbol?.trim());
       });
     }
+    if (item.kind === "paper") cleanPaper(out);
     if (out.notes) out.notes = clean(out.notes);
     if (out.homework) out.homework = clean(out.homework);
     if (out.learning_objectives) out.learning_objectives = clean(out.learning_objectives);
-    try { await onSave(out); } catch (e: any) { alert(e.message); setSaving(false); }
+    try { await onSave(out); toast("Changes saved."); } catch (e: any) { toast(e.message, "bad"); setSaving(false); }
   }
 
   const bar = (
@@ -295,7 +334,7 @@ function Editor({ item, meta, onCancel, onSave }: { item: any; meta: string; onC
           <label>Title</label>
           <input value={c.title} onChange={(e) => upd((n) => (n.title = e.target.value))} />
         </div>
-        {item.kind !== "quiz" && (
+        {(item.kind === "lesson" || item.kind === "recap") && (
           <div className="field">
             <label>Summary</label>
             <textarea rows={2} value={c.summary} onChange={(e) => upd((n) => (n.summary = e.target.value))} />
@@ -332,10 +371,14 @@ function Editor({ item, meta, onCancel, onSave }: { item: any; meta: string; onC
                 <input value={o} onChange={(e) => upd((n) => (n.questions[k].options[j] = e.target.value))} style={{ flex: 1 }} />
               </div>
             ))}
-            <label>Explanation</label>
-            <textarea value={qq.explanation} onChange={(e) => upd((n) => (n.questions[k].explanation = e.target.value))} />
+            <div className="field"><label>Explanation</label>
+              <textarea value={qq.explanation} onChange={(e) => upd((n) => (n.questions[k].explanation = e.target.value))} /></div>
+            <div className="field"><label>Idea it tests <span className="muted">(used on the Progress page)</span></label>
+              <input value={qq.concept ?? ""} placeholder="e.g. Series circuits" onChange={(e) => upd((n) => (n.questions[k].concept = e.target.value))} /></div>
           </div>
         ))}
+
+      {item.kind === "paper" && <PaperEditor c={c} upd={upd} />}
 
       {item.kind === "recap" && (
         <div className="card stack">
@@ -357,10 +400,10 @@ function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
   const steps: { title: string; detail: string }[] = s.steps ?? [];
   const cmp = s.compare ?? { left_title: "", right_title: "", rows: [] };
   const fm = s.formula ?? { latex: "", caption: "", terms: [] };
-  const usesPoints = ["intro", "bullets", "formula", "fact", "example", "activity", "summary"].includes(layout);
+  const usesPoints = ["intro", "bullets", "formula", "fact", "example", "simulation", "activity", "summary"].includes(layout);
   const usesSteps = ["cycle", "steps", "example"].includes(layout);
   const pointsLabel =
-    layout === "example" ? "Final answer" : layout === "activity" ? "Instructions (one per line)" :
+    layout === "example" ? "Final answer" : layout === "activity" ? "Instructions (one per line)" : layout === "simulation" ? "Things to try (one per line)" :
     layout === "fact" || layout === "formula" ? "Extra lines (optional, one per line)" : "Points (one per line)";
 
   return (
@@ -453,6 +496,17 @@ function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
             </div>
           </>
         )}
+        {layout === "diagram" && <DiagramFields d={s.diagram} set={(d) => set((x) => (x.diagram = d))} />}
+        {layout === "simulation" && (
+          <div className="field">
+            <label>Simulation</label>
+            <select value={s.simulation ?? ""} onChange={(e) => set((x) => (x.simulation = e.target.value))}>
+              <option value="">Choose one…</option>
+              {Object.entries(SIMS).sort((a, b) => a[1].title.localeCompare(b[1].title)).map(([id, x]) => <option key={id} value={id}>{x.title}</option>)}
+            </select>
+            {SIMS[s.simulation] && <p className="small muted">{SIMS[s.simulation].about}. Needs internet on the panel.</p>}
+          </div>
+        )}
         {layout === "fact" && (
           <div className="row" style={{ flexWrap: "nowrap" }}>
             <div className="field" style={{ width: 160 }}><label>Big value</label><input value={s.fact?.value ?? ""} onChange={(e) => set((x) => { x.fact = { label: "", ...x.fact, value: e.target.value }; })} /></div>
@@ -476,5 +530,118 @@ function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Choose a picture or chart and change its words or numbers. */
+function DiagramFields({ d, set }: { d?: DiagramData; set: (d: DiagramData) => void }) {
+  const lib = d && LIBRARY[d.name];
+  const labels = d ? diagramLabels(d) : [];
+  const items = d?.items ?? [];
+  const curves = d?.curves ?? [];
+  const grouped = d?.name === "tree" || d?.name === "venn";
+  const titleCount = d?.name === "graph" || d?.name === "venn" ? 2 : d?.name === "bar-chart" ? 1 : 0;
+  const titleLabel = d?.name === "graph" ? ["Across (x)", "Up (y)"] : d?.name === "venn" ? ["Left circle", "Right circle"] : ["What the bars measure"];
+  const START: Record<string, Partial<DiagramData>> = {
+    graph: { curves: [{ expression: "x^2", label: "$y = x^2$" }], x_range: [-5, 5], titles: ["x", "y"] },
+    "bar-chart": { items: [{ label: "First", value: 4, group: "" }, { label: "Second", value: 7, group: "" }], titles: ["Number"] },
+    "pie-chart": { items: [{ label: "First", value: 60, group: "" }, { label: "Second", value: 40, group: "" }] },
+    "number-line": { x_range: [0, 10], items: [{ label: "4", value: 4, group: "" }] },
+    fractions: { items: [{ label: "1/2", value: 0, group: "" }, { label: "3/4", value: 0, group: "" }] },
+    pyramid: { items: ["Top", "Middle", "Base"].map((label) => ({ label, value: 0, group: "" })) },
+    tree: { items: [{ label: "Animals", value: 0, group: "" }, { label: "With backbone", value: 0, group: "Animals" }, { label: "Without backbone", value: 0, group: "Animals" }] },
+    venn: { titles: ["Left", "Right"], items: [{ label: "Only left", value: 0, group: "left" }, { label: "Both", value: 0, group: "both" }, { label: "Only right", value: 0, group: "right" }] },
+  };
+  const patch = (x: Partial<DiagramData>) => set({ ...d!, ...x });
+  const range = (key: "x_range" | "y_range", i: number, v: string) => {
+    const r = [...(d?.[key]?.length === 2 ? d[key]! : [0, 10])];
+    r[i] = Number(v);
+    patch({ [key]: r });
+  };
+  return (
+    <>
+      <div className="field">
+        <label>Picture or chart</label>
+        <select value={d?.name ?? ""} onChange={(e) => set({ name: e.target.value, ...START[e.target.value] })}>
+          <option value="" disabled>Choose one…</option>
+          <optgroup label="Labelled pictures">{DIAGRAM_IDS.filter((x) => LIBRARY[x]).map((x) => <option key={x} value={x}>{LIBRARY[x].title}</option>)}</optgroup>
+          <optgroup label="Charts from your numbers">{DIAGRAM_IDS.filter((x) => DATA_DIAGRAMS[x]).map((x) => <option key={x} value={x}>{DATA_DIAGRAMS[x].title}</option>)}</optgroup>
+        </select>
+      </div>
+      {lib && (
+        <div className="field">
+          <label>Labels</label>
+          <div className="label-grid">
+            {Object.entries(lib.parts).map(([part, [name]]) => {
+              const on = labels.find((l) => l.part === part);
+              return (
+                <div key={part} className="row" style={{ flexWrap: "nowrap", gap: 8 }}>
+                  <input type="checkbox" aria-label={`Show ${name}`} checked={!!on} onChange={() => {
+                    const next = on ? labels.filter((l) => l.part !== part) : [...labels, { part, text: name }];
+                    if (next.length) patch({ labels: next });
+                  }} />
+                  <input aria-label={`Label for ${name}`} value={on?.text ?? ""} placeholder={name} disabled={!on}
+                    onChange={(e) => patch({ labels: labels.map((l) => (l.part === part ? { ...l, text: e.target.value || " " } : l)) })} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {d?.name === "graph" && (
+        <div className="field">
+          <label>Curves <span className="muted">(write y as a function of x, e.g. x^2-3*x+2, sin(x))</span></label>
+          {curves.map((c, j) => (
+            <div key={j} className="row" style={{ flexWrap: "nowrap", marginBottom: 6 }}>
+              <input className="mono" value={c.expression} aria-label="Function of x" onChange={(e) => patch({ curves: curves.map((y, n) => (n === j ? { ...y, expression: e.target.value } : y)) })} />
+              <input value={c.label} placeholder="Name on the graph" onChange={(e) => patch({ curves: curves.map((y, n) => (n === j ? { ...y, label: e.target.value } : y)) })} />
+              <button type="button" className="ghost" aria-label="Remove curve" onClick={() => patch({ curves: curves.filter((_, n) => n !== j) })}><Icon name="x" size={16} /></button>
+            </div>
+          ))}
+          {curves.length < 3 && <button type="button" className="linkish" onClick={() => patch({ curves: [...curves, { expression: "x", label: "$y = x$" }] })}><Icon name="plus" size={15} />Add curve</button>}
+        </div>
+      )}
+      {(d?.name === "graph" || d?.name === "number-line") && (
+        <div className="row" style={{ flexWrap: "nowrap" }}>
+          <div className="field"><label>{d.name === "graph" ? "x from" : "From"}</label><input type="number" value={d.x_range?.[0] ?? 0} onChange={(e) => range("x_range", 0, e.target.value)} /></div>
+          <div className="field" style={{ marginTop: 0 }}><label>{d.name === "graph" ? "x to" : "To"}</label><input type="number" value={d.x_range?.[1] ?? 10} onChange={(e) => range("x_range", 1, e.target.value)} /></div>
+        </div>
+      )}
+      {titleCount > 0 && (
+        <div className="row" style={{ flexWrap: "nowrap" }}>
+          {Array.from({ length: titleCount }, (_, j) => (
+            <div key={j} className="field" style={{ flex: 1, marginTop: 0 }}><label>{titleLabel[j]}</label>
+              <input value={d?.titles?.[j] ?? ""} onChange={(e) => { const x = [...(d?.titles ?? [])]; while (x.length < titleCount) x.push(""); x[j] = e.target.value; patch({ titles: x }); }} /></div>
+          ))}
+        </div>
+      )}
+      {d && !lib && (
+        <div className="field">
+          <label>{d.name === "graph" ? "Points to mark (name, x, y)" : grouped ? "Entries (name, group)" : "Entries"}</label>
+          {items.map((it, j) => {
+            const put = (x: Partial<typeof it>) => patch({ items: items.map((y, n) => (n === j ? { ...y, ...x } : y)) });
+            return (
+              <div key={j} className="row" style={{ flexWrap: "nowrap", marginBottom: 6 }}>
+                <input value={it.label} aria-label="Name" style={{ flex: 2 }} onChange={(e) => put({ label: e.target.value })} />
+                {(["graph", "bar-chart", "pie-chart", "number-line"].includes(d.name)) && <input type="number" step="any" aria-label="Value" value={it.value} style={{ flex: 1 }} onChange={(e) => put({ value: Number(e.target.value) })} />}
+                {d.name === "graph" && <input aria-label="y" value={it.group} style={{ flex: 1 }} onChange={(e) => put({ group: e.target.value })} />}
+                {d.name === "venn" && (
+                  <select aria-label="Where" value={it.group} style={{ flex: 1 }} onChange={(e) => put({ group: e.target.value })}>
+                    <option value="left">Left only</option><option value="both">Both</option><option value="right">Right only</option>
+                  </select>
+                )}
+                {d.name === "tree" && j > 0 && (
+                  <select aria-label="Under" value={it.group} style={{ flex: 1 }} onChange={(e) => put({ group: e.target.value })}>
+                    {items.filter((_, n) => n !== j).map((x, n) => <option key={n} value={x.label}>under {x.label}</option>)}
+                  </select>
+                )}
+                <button type="button" className="ghost" aria-label="Remove entry" onClick={() => patch({ items: items.filter((_, n) => n !== j) })}><Icon name="x" size={16} /></button>
+              </div>
+            );
+          })}
+          <button type="button" className="linkish" onClick={() => patch({ items: [...items, { label: "New", value: 1, group: d.name === "venn" ? "both" : d.name === "tree" ? items[0]?.label ?? "" : d.name === "graph" ? "1" : "" }] })}><Icon name="plus" size={15} />Add entry</button>
+        </div>
+      )}
+    </>
   );
 }

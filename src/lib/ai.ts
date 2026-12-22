@@ -3,8 +3,11 @@ import Anthropic from "@anthropic-ai/sdk";
 import { HttpError } from "./http";
 import type { MaterialPart } from "./material";
 import { SLIDE_ICONS } from "./slide-icons";
+import { DATA_DIAGRAMS, DIAGRAM_IDS, LIBRARY, diagramGuide } from "./diagrams";
+import { SIM_IDS, SIMS } from "./sims";
+import { blueprint, LABEL_KEYS, paperTime, typeLabel, type Paper, type PaperQuestion } from "./paper";
 
-export type Kind = "lesson" | "quiz" | "recap";
+export type Kind = "lesson" | "quiz" | "recap" | "paper";
 
 export interface GenInput {
   kind: Kind;
@@ -13,8 +16,9 @@ export interface GenInput {
   subject: string;
   language: string;
   topic: string;
+  book?: string; // the NCERT book the chapter was picked from
   notes?: string;
-  count?: number; // slides or questions
+  count?: number; // slides, questions, or total marks for a paper
   source?: unknown; // an existing lesson to build a quiz/recap from
   material?: MaterialPart[]; // the teacher's own files or pasted text
 }
@@ -41,7 +45,9 @@ function obj(properties: Record<string, unknown>) {
   return { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
 }
 
-export const LAYOUTS = ["intro", "bullets", "cycle", "steps", "compare", "formula", "fact", "example", "activity", "summary"] as const;
+export const LAYOUTS = ["intro", "bullets", "diagram", "cycle", "steps", "compare", "formula", "fact", "example", "simulation", "activity", "summary"] as const;
+const num = { type: "number" };
+const numList = { type: "array", items: num };
 
 const slideSchema = obj({
   layout: { type: "string", enum: LAYOUTS },
@@ -53,6 +59,16 @@ const slideSchema = obj({
   compare: obj({ left_title: str, right_title: str, rows: { type: "array", items: obj({ left: str, right: str }) } }),
   formula: obj({ latex: str, caption: str, terms: { type: "array", items: obj({ symbol: str, meaning: str }) } }),
   fact: obj({ value: str, label: str }),
+  diagram: obj({
+    name: { type: "string", enum: ["none", ...DIAGRAM_IDS] },
+    labels: { type: "array", items: obj({ part: str, text: str }) },
+    items: { type: "array", items: obj({ label: str, value: num, group: str }) },
+    curves: { type: "array", items: obj({ expression: str, label: str }) },
+    x_range: numList,
+    y_range: numList,
+    titles: strList,
+  }),
+  simulation: { type: "string", enum: ["none", ...SIM_IDS] },
   activity_minutes: { type: "integer" },
   ask_the_class: str,
   board_activity: str,
@@ -74,7 +90,20 @@ const SCHEMAS: Record<Kind, Record<string, unknown>> = {
     title: str,
     questions: {
       type: "array",
-      items: obj({ question: str, options: strList, answer_index: { type: "integer" }, explanation: str }),
+      items: obj({ question: str, options: strList, answer_index: { type: "integer" }, explanation: str, concept: str }),
+    },
+  }),
+  paper: obj({
+    title: str,
+    labels: obj(Object.fromEntries(LABEL_KEYS.map((k) => [k, k === "assertion_options" ? strList : str]))),
+    instructions: strList,
+    questions: {
+      type: "array",
+      items: obj({
+        n: { type: "integer" }, passage: str, question: str, options: strList,
+        parts: { type: "array", items: obj({ text: str, marks: { type: "integer" } }) },
+        or_question: str, answer: str, marking: strList, or_answer: str,
+      }),
     },
   }),
   recap: obj({
@@ -100,9 +129,17 @@ Rules:
 - Teacher-facing fields (board_activity, visual_idea, teacher_tips) may be in English unless the language is Hindi or another Indian language, in which case use that language.
 - No content that is unsafe or unsuitable for children.`;
 
+const GUIDE = diagramGuide();
 const LESSON_LAYOUTS = `Choose the layout that best represents each slide's idea, and use at least 4 different layouts across the lesson:
 - intro (first slide only): icon, heading (lesson title), subheading = a hook question or everyday Indian situation, points = 0-2 short lines.
 - bullets: 2-4 points.
+- diagram: a real picture or chart. Use it whenever one of these fits the topic; most Science, Geography and Maths lessons should have one or two. Set diagram.name and the fields below.
+  Ready-made labelled pictures: diagram.labels = 4-9 of the listed parts that this class needs, each { part: the exact id listed, text: the label in the lesson's language, at most 5 words }. Never invent a part id.
+${GUIDE.lib}
+  Drawn from your data (labels stays []):
+${GUIDE.data}
+  In items, value is 0 and group is "" when they are not needed. Use only real, well-known figures in charts.
+- simulation: an interactive simulation the class runs on the panel. Use at most one, only when it matches the topic exactly. simulation = its id, points = 2-4 short things to try and watch for. Available: ${SIM_IDS.map((id) => `${id} (${SIMS[id].about})`).join("; ")}.
 - cycle: a repeating process (water cycle, life cycle, rock cycle, carbon cycle). steps = 3-6 stages, each title (1-3 words) and a detail of at most about 10 words.
 - steps: a sequence or procedure (how a bill becomes law, method of an experiment, a reaction mechanism). steps = 2-5, each title (1-4 words) and a detail of at most about 14 words; put at most one short equation in a detail.
 - compare: differences between two things (plant vs animal cell, mass vs weight). compare.left_title, compare.right_title, compare.rows = 3-5 rows of left/right.
@@ -112,10 +149,12 @@ const LESSON_LAYOUTS = `Choose the layout that best represents each slide's idea
 - activity: a hands-on or think-pair-share activity. points = 2-4 instructions, activity_minutes = 2-10.
 - summary (last slide): points = 3-5 key takeaways.
 Every slide also has: icon = the name from the allowed list that best fits the idea (for example flask for a chemistry experiment, sigma or calculator for algebra, landmark for civics, globe for geography); ask_the_class = one question to ask aloud; board_activity = something a student does at the panel or the class does together (1-2 minutes); visual_idea = what the teacher could draw or show.
-Fields a layout does not use must be empty: "" for text, [] for lists, 0 for activity_minutes, and empty strings/lists inside compare, formula and fact.`;
+Fields a layout does not use must be empty: "" for text, [] for lists, 0 for activity_minutes, "none" for diagram.name and simulation, and empty strings/lists inside compare, formula, fact and diagram.`;
 
 function context(i: GenInput) {
   return `Board: ${i.board}\nClass: ${i.grade}\nSubject: ${i.subject}\nLanguage: ${i.language}\nTopic / chapter: ${i.topic || "(take it from the teacher's material)"}${
+    i.book ? `\nThis is a chapter of the NCERT textbook "${i.book}" (2026-27). Follow that chapter's scope. Never quote page or exercise numbers.` : ""
+  }${
     i.notes ? `\nTeacher's notes: ${i.notes}` : ""
   }`;
 }
@@ -136,7 +175,32 @@ function userPrompt(i: GenInput): string {
 - Each question has exactly 4 short options; answer_index is 0-3 for the correct one. Vary the position of the correct answer.
 - Mix recall and understanding; one or two questions should apply the idea to an everyday situation. For Maths and Science, include calculation questions with LaTeX.
 - Options must be clearly right or wrong, with no "all of the above".
-- explanation: one or two sentences on why the answer is right, shown after the class answers.`;
+- explanation: one or two sentences on why the answer is right, shown after the class answers.
+- concept: the one idea the question tests, in 2-5 words in the requested language (for example "Series circuits"). Questions on the same idea use exactly the same words; the teacher uses this to see what the class is weak in.`;
+  }
+  if (i.kind === "paper") {
+    const bp = blueprint(i.grade, i.count ?? 40);
+    const plan = bp.sections
+      .map((s) => `${s.name}\n${s.slots.map((q) => `  Q${q.n}: ${typeLabel(q.type)}, ${q.marks} mark${q.marks > 1 ? "s" : ""}, ${q.competency ? "COMPETENCY" : "knowledge"}${q.choice ? ", with an OR choice" : ""}`).join("\n")}`)
+      .join("\n");
+    return `${context(i)}${source}${material}
+
+Write a ${bp.marks}-mark question paper with its answer key. Fill exactly this plan, one entry per question, in this order, with n as numbered here:
+${plan}
+
+How to write each type:
+- COMPETENCY questions make the student use the idea in a new, realistic situation (a home, a market, a farm, a news report, data in a table), read or judge information, or find a mistake. They cannot be answered from memory alone. Knowledge questions test definitions, facts and standard methods.
+- Multiple choice: exactly 4 options, one clearly right, wrong options based on common mistakes. Vary the position of the right answer. No "all of the above".
+- Assertion and reason: question = "Assertion (A): …\\nReason (R): …", options = [] (the standard four are added for you), answer = the letter A, B, C or D, then a short reason. The four choices are: A both true and R explains A; B both true but R does not explain A; C only A true; D only R true.
+- Case based: passage = a situation, source or data of 60-120 words; parts = 3-4 sub-questions whose marks add up to the question's marks.
+- Long answer: parts if it has sub-parts, otherwise []. or_question = a different question on the same chapter of equal difficulty and marks, or_answer = its answer. Leave or_question and or_answer "" for questions without an OR choice.
+- For all other fields a question does not use: "" or [].
+- answer = the full correct answer (for multiple choice: the letter, then the option). Work out every calculation carefully before writing the answer.
+- marking = how marks are given, one line per mark or half mark, for questions of 2 marks or more.
+- Do not number the questions, do not write marks inside the question text, and never refer to a figure or picture, because none is printed.
+- Cover all the chapters named, in balance, from easy to hard within each section.
+- labels = ${/^English$/i.test(i.language) ? `"" for every label and [] for assertion_options.` : `the printed headings of the paper in the requested language, as Indian school papers write them (time = "Time allowed", max_marks = "Maximum marks", or = "OR", mcq = "Multiple choice", case = "Case based" and so on; section = only the word "Section"). assertion_options = the four assertion and reason choices, in order.`}
+- title = a neutral exam title such as "Periodic Test: Heat". instructions = 3-5 general instructions for students, not repeating marks or time.`;
   }
   return `${context(i)}${source}${material}\n\nCreate an end-of-class recap.
 - summary: 2-3 sentences on what was covered.
@@ -225,7 +289,7 @@ export async function generate(input: GenInput): Promise<GenResult> {
   }
 
   return {
-    content: tidy(input.kind, content),
+    content: input.kind === "paper" ? buildPaper(input, content) : tidy(input.kind, content),
     model: message.model,
     inputTokens: message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0),
     outputTokens: message.usage.output_tokens,
@@ -246,9 +310,44 @@ function tidy(kind: Kind, c: any) {
       layout: (LAYOUTS as readonly string[]).includes(s.layout) ? s.layout : "bullets",
       points: (s.points ?? []).filter((p: string) => p && p.trim()),
       steps: (s.steps ?? []).filter((x: any) => x && (x.title || x.detail)),
-    }));
+    })).map(tidySlide);
   }
   return c;
+}
+
+/** Keep only diagram parts that exist, and turn a picture slide with nothing to show back into points. */
+function tidySlide(s: any) {
+  if (s.simulation === "none" || !SIMS[s.simulation]) s.simulation = "";
+  const d = s.diagram;
+  if (!d || d.name === "none") delete s.diagram;
+  else if (LIBRARY[d.name]) s.diagram = { name: d.name, labels: (d.labels ?? []).filter((l: any) => LIBRARY[d.name].parts[l.part] && l.text?.trim()) };
+  else if (!DATA_DIAGRAMS[d.name]) delete s.diagram;
+  if ((s.layout === "diagram" && !s.diagram) || (s.layout === "simulation" && !s.simulation)) s.layout = "bullets";
+  return s;
+}
+
+/** Put the AI's questions into the blueprint. Marks, type and competency come from the blueprint, never from the AI. */
+function buildPaper(i: GenInput, c: any): Paper {
+  const bp = blueprint(i.grade, i.count ?? 40);
+  const byN = new Map<number, any>((c.questions ?? []).map((x: any) => [Number(x.n), x]));
+  const sections = bp.sections.map((s) => ({
+    name: s.name,
+    questions: s.slots.flatMap((slot): PaperQuestion[] => {
+      const a = byN.get(slot.n);
+      if (!a?.question?.trim() && !a?.passage?.trim()) return [];
+      const parts = (a.parts ?? []).filter((p: any) => p.text?.trim()).map((p: any) => ({ text: p.text, marks: Math.max(0, Number(p.marks) || 0) }));
+      return [{
+        ...slot,
+        passage: a.passage ?? "", question: a.question ?? "",
+        options: slot.type === "mcq" ? (a.options ?? []).slice(0, 4) : [],
+        parts: parts.reduce((t: number, p: any) => t + p.marks, 0) === slot.marks ? parts : parts.map((p: any) => ({ ...p, marks: 0 })),
+        or_question: slot.choice ? a.or_question ?? "" : "", or_answer: slot.choice ? a.or_answer ?? "" : "",
+        answer: a.answer ?? "", marking: (a.marking ?? []).filter((m: string) => m?.trim()),
+      }];
+    }),
+  })).filter((s) => s.questions.length);
+  if (!sections.length) throw new HttpError(502, "The AI returned an empty paper. Please try again.");
+  return { title: c.title, labels: c.labels ?? {}, time_minutes: paperTime(bp.marks), instructions: (c.instructions ?? []).filter((x: string) => x?.trim()), sections };
 }
 
 // ---------- Test mode (no API key): a sample that shows every slide layout ----------
@@ -264,19 +363,22 @@ function testModeContent(i: GenInput): GenResult {
     subheading: "", points: [], steps: [],
     compare: { left_title: "", right_title: "", rows: [] },
     formula: { latex: "", caption: "", terms: [] },
-    fact: { value: "", label: "" },
+    fact: { value: "", label: "" }, simulation: "",
     activity_minutes: 0, board_activity: "Invite one student to the panel to circle the key word.",
     visual_idea: "Draw a simple labelled diagram.", ask_the_class: `Where have you seen ${t} around you?`,
   };
   const all = [
     { ...empty, layout: "intro", icon: "sprout", heading: `${t} (sample)`, subheading: `TEST MODE${from}. Add ANTHROPIC_API_KEY for a real lesson.`, points: [`Class ${i.grade} · ${i.subject}`] },
     { ...empty, layout: "bullets", icon: "bulb", heading: "Key ideas", points: ["Sample point one with a fraction $\\frac{3}{4}$", "Sample point two with a power $x^2$", "Sample point three with water $\\ce{H2O}$"] },
+    { ...empty, layout: "diagram", icon: "microscope", heading: "Look closely: a plant cell", diagram: { name: "plant-cell", labels: [["cell-wall", "Cell wall"], ["cell-membrane", "Cell membrane"], ["nucleus", "Nucleus"], ["chloroplast", "Chloroplast"], ["vacuole", "Large vacuole"], ["mitochondrion", "Mitochondrion"]].map(([part, text]) => ({ part, text })) } },
     { ...empty, layout: "cycle", icon: "cycle", heading: "A cycle", steps: [{ title: "Evaporation", detail: "Water turns into vapour" }, { title: "Condensation", detail: "Vapour forms clouds" }, { title: "Precipitation", detail: "Rain falls" }, { title: "Collection", detail: "Water gathers in rivers" }] },
     { ...empty, layout: "formula", icon: "calculator", heading: "The formula", formula: { latex: "A = l \\times b", caption: "Area of a rectangle", terms: [{ symbol: "A", meaning: "area" }, { symbol: "l", meaning: "length" }, { symbol: "b", meaning: "breadth" }] }, points: ["Use it for any rectangular floor or field."] },
     { ...empty, layout: "compare", icon: "scale", heading: "Compare", compare: { left_title: "Plant cell", right_title: "Animal cell", rows: [{ left: "Has a cell wall", right: "No cell wall" }, { left: "Has chloroplasts", right: "No chloroplasts" }, { left: "Large vacuole", right: "Small vacuoles" }] } },
     { ...empty, layout: "example", icon: "pencil", heading: "Worked example", subheading: "A room is 5 m long and 4 m wide. Find its area.", steps: [{ title: "Write the formula", detail: "$A = l \\times b$" }, { title: "Substitute", detail: "$A = 5 \\times 4$" }, { title: "Calculate", detail: "$A = 20\\ \\text{m}^2$" }], points: ["Area $= 20\\ \\text{m}^2$"] },
     { ...empty, layout: "fact", icon: "globe", heading: "Did you know?", fact: { value: "71%", label: "of Earth's surface is covered by water" }, points: ["Only about 3% of it is fresh water."] },
     { ...empty, layout: "steps", icon: "flask", heading: "Steps of the experiment", steps: [{ title: "Take", detail: "Fill a glass with water" }, { title: "Heat", detail: "Warm it in the sun" }, { title: "Observe", detail: "See droplets on a cold lid" }] },
+    { ...empty, layout: "diagram", icon: "chart", heading: "Read the graph", diagram: { name: "graph", curves: [{ expression: "x^2", label: "$y = x^2$" }], x_range: [-4, 4], y_range: [], titles: ["x", "y"], items: [{ label: "(2, 4)", value: 2, group: "4" }], labels: [] } },
+    { ...empty, layout: "simulation", icon: "bolt", heading: "Try it: build a circuit", simulation: "circuit-construction-kit-dc", points: ["Light one bulb with one cell.", "Add a second bulb in series.", "Now connect the bulbs in parallel."] },
     { ...empty, layout: "activity", icon: "hand", heading: "Class activity", points: ["Work in pairs.", "List three places you see this at home.", "Share one with the class."], activity_minutes: 3 },
     { ...empty, layout: "summary", icon: "checklist", heading: "What we learned", points: ["Sample takeaway one", "Sample takeaway two", "Sample takeaway three"] },
   ];
@@ -302,8 +404,21 @@ function testModeContent(i: GenInput): GenResult {
         options: k === 1 ? ["$\\frac{3}{4}$", "$\\frac{2}{6}$", "$\\frac{1}{8}$", "$1$"] : ["Option A", "Option B", "Option C", "Option D"],
         answer_index: k === 1 ? 0 : k % 4,
         explanation: "TEST MODE: placeholder explanation.",
+        concept: k === 1 ? "Adding fractions" : k % 2 ? "Sample concept B" : "Sample concept A",
       })),
     };
+  } else if (i.kind === "paper") {
+    const questions = blueprint(i.grade, i.count ?? 40).sections.flatMap((s) => s.slots).map((q) => ({
+      n: q.n,
+      passage: q.type === "case" ? `Sample case: Meena measures how ${t} changes at home over five days and writes her readings in a table.` : "",
+      question: q.type === "assertion" ? "Assertion (A): Ice floats on water.\nReason (R): Ice is less dense than water." : q.type === "case" ? "Read the case and answer:" : `Sample ${typeLabel(q.type).toLowerCase()} question on ${t}, with $\\frac{1}{2}mv^2$.`,
+      options: q.type === "mcq" ? ["$\\frac{3}{4}$", "Option B", "Option C", "Option D"] : [],
+      parts: q.type === "case" ? [{ text: "What does the first reading show?", marks: 1 }, { text: "Compare day 1 and day 5.", marks: 1 }, { text: "Suggest one improvement and give a reason.", marks: 2 }] : [],
+      or_question: q.choice ? `Alternative sample question on ${t}.` : "", or_answer: q.choice ? "Sample answer to the alternative." : "",
+      answer: q.type === "mcq" || q.type === "assertion" ? "A. Sample reason." : "Sample answer (test mode).",
+      marking: q.marks > 1 ? Array.from({ length: q.marks }, (_, k) => `Point ${k + 1}: 1 mark`) : [],
+    }));
+    content = buildPaper(i, { title: `Test paper: ${t} (sample)`, instructions: ["All questions are compulsory.", "Write neatly and show your working."], questions });
   } else {
     content = {
       title: `Recap: ${t} (sample)`,

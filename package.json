@@ -1,6 +1,6 @@
 {
   "name": "saan-classpilot",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "SAAN ClassPilot: AI teaching co-pilot for interactive panels (Vercel edition)",
   "scripts": {
@@ -17,12 +17,14 @@
     "@anthropic-ai/sdk": "^1.23.0",
     "@electric-sql/pglite": "^0.6.3",
     "bcryptjs": "^3.0.3",
+    "html-to-image": "^2.2.5",
     "jose": "^6.3.1",
     "jszip": "^3.10.2",
     "katex": "^0.19.1",
     "mammoth": "^1.13.1",
     "next": "^16.5.3",
     "pg": "^8.23.1",
+    "pptxgenjs": "^4.0.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -36,5 +38,8 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "typescript": "5.9"
+  },
+  "overrides": {
+    "image-size": "^2.0.2"
   }
 }

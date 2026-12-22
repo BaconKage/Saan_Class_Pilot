@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { api, BrandMark, useHostBrand, type Me } from "@/components/client";
 import { Icon } from "@/components/icons";
 import { SlideShowcase } from "@/components/showcase";
+import { LegalFooter } from "@/components/legal";
 
 const FEATURES = [
   {
     icon: "lesson",
     title: "Slides that teach",
-    body: "Cycles, timelines, comparisons and worked examples, with formulas and chemical equations set properly. Every slide fits the panel, whatever the content.",
+    body: "Labelled diagrams, graphs, cycles and worked examples, with formulas and chemical equations set properly. Download any lesson as PowerPoint or PDF.",
   },
   {
     icon: "upload",
@@ -21,6 +22,16 @@ const FEATURES = [
     icon: "quiz",
     title: "Live quiz on phones",
     body: "Students scan a code and answer with a nickname. The board shows the class's answers and the explanation, question by question.",
+  },
+  {
+    icon: "paper",
+    title: "Question papers with answers",
+    body: "Sections, marks and competency questions laid out for the class, with a separate answer key and marking scheme. Print it, or edit it in Word.",
+  },
+  {
+    icon: "progress",
+    title: "See what the class missed",
+    body: "After each quiz, see which ideas the class understood and which need teaching again. Principals get a report every month.",
   },
   {
     icon: "recap",
@@ -82,15 +93,12 @@ export default function Home() {
       <section className="page join-strip">
         <div>
           <h2>Students</h2>
-          <p className="muted">Type the 6-digit code shown on the board. No account, no personal details.</p>
+          <p className="muted">Type the 6-digit code shown on the board. No account, no personal details. Nicknames and answers are deleted within 24 hours.</p>
         </div>
         <Link href="/play" className="btn big secondary"><Icon name="qr" size={19} />Join a quiz</Link>
       </section>
 
-      <footer className="page site-foot small muted">
-        <span>{brand?.partner_name ? `${name} by ${brand.partner_name}` : name}</span>
-        <span>Student nicknames and answers are deleted within 24 hours.</span>
-      </footer>
+      <LegalFooter brand={brand} />
     </div>
   );
 }

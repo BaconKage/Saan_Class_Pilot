@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { api, LETTERS, Loading, Shell, useMe } from "@/components/client";
 import { Rich } from "@/components/rich";
 import { Icon, Medal } from "@/components/icons";
+import { ask, toast } from "@/components/ui";
 
 export default function LiveBoard() {
   const { me } = useMe();
@@ -39,13 +40,13 @@ export default function LiveBoard() {
     return () => { alive = false; clearInterval(t); };
   }, [me?.user, code]);
 
-  async function act(action: string) {
+  async function act(action: string, extra: object = {}) {
     setBusy(true);
     try {
-      await api(`/api/live/${code}`, { body: { action } });
+      await api(`/api/live/${code}`, { body: { action, ...extra } });
       setS(await api(`/api/live/${code}`));
     } catch (e: any) {
-      alert(e.message);
+      toast(e.message, "bad");
     }
     setBusy(false);
   }
@@ -80,8 +81,15 @@ export default function LiveBoard() {
                 <div className="bigcode">{s.code}</div>
                 <div className="muted">Students type only a nickname. No account or personal details.</div>
                 <div className="chips">
-                  {s.players.length === 0 ? <span className="muted row" style={{ gap: 8 }}><span className="live-dot" />Waiting for students…</span> : s.players.map((p: string) => <span key={p} className="pop">{p}</span>)}
+                  {s.players.length === 0 ? <span>Waiting for students…</span> : s.players.map((p: string) => <span key={p} className="pop">{p}</span>)}
                 </div>
+                <label className="row section-pick">
+                  <span className="muted">Class {s.grade}, section</span>
+                  <select value={s.section ?? ""} onChange={(e) => act("section", { section: e.target.value })}>
+                    <option value="">Not set</option>
+                    {[..."ABCDEFGH"].map((x) => <option key={x}>{x}</option>)}
+                  </select>
+                </label>
                 <div><button className="big" disabled={busy || s.total === 0} onClick={() => act("next")}>Start first question<Icon name="arrow-right" size={19} className="nudge" /></button></div>
               </div>
             </div>
@@ -136,13 +144,16 @@ export default function LiveBoard() {
                 </div>
               ))}
               <p className="small muted">Student nicknames and answers are deleted automatically within 24 hours.</p>
-              <div><Link className="btn secondary" href="/app/library">Back to library</Link></div>
+              <div className="row" style={{ justifyContent: "center" }}>
+                {s.leaderboard.length > 0 && <Link className="btn" href="/app/progress"><Icon name="progress" size={17} />See what the class found hard</Link>}
+                <Link className="btn secondary" href="/app/library">Back to library</Link>
+              </div>
             </div>
           )}
         </div>
         {s.state !== "ended" && (
           <div className="noprint" style={{ textAlign: "right", marginTop: 10 }}>
-            <button className="ghost" onClick={() => confirm("End this quiz now?") && act("end")}><Icon name="x" size={16} />End quiz</button>
+            <button className="ghost" onClick={async () => (await ask({ title: "End this quiz now?", body: "Students' phones will show that it has ended. Answers so far are counted.", action: "End quiz" })) && act("end")}><Icon name="x" size={16} />End quiz</button>
           </div>
         )}
       </div>

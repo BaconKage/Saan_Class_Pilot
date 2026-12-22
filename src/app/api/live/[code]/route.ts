@@ -1,7 +1,7 @@
 import { q } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { body, HttpError, route } from "@/lib/http";
-import { leaderboard, sessionByCode } from "@/lib/live";
+import { leaderboard, recordRun, sessionByCode } from "@/lib/live";
 
 type Ctx = { params: Promise<{ code: string }> };
 
@@ -35,6 +35,8 @@ export const GET = route(async (_req: Request, ctx: Ctx) => {
   return {
     code: s.code,
     title: s.quiz_title,
+    grade: s.quiz_grade,
+    section: s.section,
     state: s.state,
     current_q: s.current_q,
     total: questions.length,
@@ -49,16 +51,21 @@ export const GET = route(async (_req: Request, ctx: Ctx) => {
 /** Teacher controls: next question, reveal answer, end. */
 export const POST = route(async (req: Request, ctx: Ctx) => {
   const s = await own(ctx);
-  const { action } = await body<{ action: string }>(req);
+  const { action, section } = await body<{ action: string; section?: string }>(req);
   const total = (s.quiz.questions ?? []).length;
   if (action === "next") {
     const nextQ = s.current_q + 1;
-    if (nextQ >= total) await q(`UPDATE quiz_sessions SET state = 'ended' WHERE id = $1`, [s.id]);
-    else await q(`UPDATE quiz_sessions SET current_q = $1, state = 'question' WHERE id = $2`, [nextQ, s.id]);
+    if (nextQ >= total) {
+      await q(`UPDATE quiz_sessions SET state = 'ended' WHERE id = $1`, [s.id]);
+      await recordRun(s.id);
+    } else await q(`UPDATE quiz_sessions SET current_q = $1, state = 'question' WHERE id = $2`, [nextQ, s.id]);
   } else if (action === "reveal") {
     if (s.current_q >= 0) await q(`UPDATE quiz_sessions SET state = 'reveal' WHERE id = $1`, [s.id]);
   } else if (action === "end") {
     await q(`UPDATE quiz_sessions SET state = 'ended' WHERE id = $1`, [s.id]);
+    await recordRun(s.id);
+  } else if (action === "section") {
+    await q(`UPDATE quiz_sessions SET section = $1 WHERE id = $2`, [/^[A-Z]$/.test(section ?? "") ? section : null, s.id]);
   } else {
     throw new HttpError(400, "Unknown action.");
   }

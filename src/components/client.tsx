@@ -109,6 +109,7 @@ export function Shell({ me, children }: { me: Me | null; children: ReactNode }) 
         <nav>
           <Link href="/app" className={path === "/app" ? "active" : ""}><Icon name="plus" size={16} />Create</Link>
           <Link href="/app/library" className={path?.startsWith("/app/library") || path?.startsWith("/app/item") ? "active" : ""}><Icon name="library" size={16} />Library</Link>
+          <Link href="/app/progress" className={path?.startsWith("/app/progress") || path?.startsWith("/app/report") ? "active" : ""}><Icon name="progress" size={16} />Progress</Link>
           {isAdmin && (
             <Link href="/admin" className={path?.startsWith("/admin") ? "active" : ""}>
               <Icon name={role === "school_admin" ? "school" : "settings"} size={16} />
@@ -164,7 +165,7 @@ export function AuthFrame({ brand, children, aside }: { brand?: Brand | null; ch
       <div className="auth-main">
         <header className="auth-top"><BrandMark brand={brand} /></header>
         <div className="auth-form">{children}</div>
-        <footer className="auth-foot small muted">{brand?.partner_name ? `Provided by ${brand.partner_name}` : "Made in India for Indian classrooms"}</footer>
+        <footer className="auth-foot small muted">{brand?.partner_name ? `Provided by ${brand.partner_name}` : "Made in India for Indian classrooms"} · <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link></footer>
       </div>
       {aside && <aside className="auth-aside">{aside}</aside>}
     </div>

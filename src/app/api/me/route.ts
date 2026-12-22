@@ -1,11 +1,13 @@
 import { currentUser } from "@/lib/auth";
 import { route } from "@/lib/http";
 import { aiConfigured, MODEL } from "@/lib/ai";
+import { purgeSometimes } from "@/lib/live";
 import { brandForUser, getSchool, schoolBlock } from "@/lib/school";
 
 export const GET = route(async () => {
   const user = await currentUser();
   if (!user) return { user: null };
+  await purgeSometimes();
   const school = await getSchool(user.school_id);
   return {
     user,

@@ -38,13 +38,12 @@ export default function Login() {
             <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
           <div className="field">
-            <label htmlFor="pw">Password</label>
+            <div className="label-row"><label htmlFor="pw">Password</label><Link href="/forgot" className="small">Forgot password?</Link></div>
             <input id="pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </div>
           <button className="full big" disabled={busy}>{busy ? <><span className="spinner" />Signing in…</> : <>Sign in<Icon name="arrow-right" size={18} className="nudge" /></>}</button>
           <p className="small muted">
-            New teacher? <Link href="/join">Join your school with a school code</Link>.<br />
-            Forgot your password? Ask your principal or SAAN to reset it.
+            New teacher? <Link href="/join">Join your school with a school code</Link>.
           </p>
         </form>
     </AuthFrame>

@@ -5,43 +5,34 @@ import { useRouter } from "next/navigation";
 import { api, fmtDate, Loading, Shell, useMe } from "@/components/client";
 import { Rich } from "@/components/rich";
 import { Icon } from "@/components/icons";
+import { ChapterPicker } from "@/components/chapters";
+import { BOARDS, CLASSES, LANGUAGES, subjectsFor } from "@/lib/syllabus";
+import { blueprint, competencyTarget, PAPER_MARKS, paperTime, timeText } from "@/lib/paper";
 
-const BOARDS = [
-  "CBSE (NCERT)", "ICSE", "Karnataka State Board", "Tamil Nadu State Board", "Maharashtra State Board",
-  "Kerala State Board", "Telangana State Board", "Andhra Pradesh State Board", "West Bengal Board",
-  "Uttar Pradesh Board", "Gujarat State Board", "IB / Cambridge",
-];
-const CLASSES = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
-const SUBJECTS = [
-  "Science", "Mathematics", "Social Science", "History", "Geography", "Civics", "Economics", "EVS", "English",
-  "Hindi", "Kannada", "Tamil", "Physics", "Chemistry", "Biology", "Computer Science", "Accountancy", "Business Studies",
-];
-const LANGUAGES = [
-  "English", "Hindi", "Bilingual (English + Hindi)", "Kannada", "Tamil", "Telugu", "Malayalam", "Marathi", "Bengali", "Gujarati",
-];
 const KINDS = [
   { id: "lesson", icon: "lesson", label: "Lesson slides", hint: "Visual slides with diagrams, formulas, activities and questions for the class" },
   { id: "quiz", icon: "quiz", label: "Quiz", hint: "Multiple-choice questions students answer live on their phones" },
+  { id: "paper", icon: "paper", label: "Question paper", hint: "A printable test with sections, marks and a separate answer key" },
   { id: "recap", icon: "recap", label: "Class recap", hint: "Notes, homework and a WhatsApp message for parents" },
 ] as const;
-const IDEAS: Record<string, string[]> = {
-  Science: ["The water cycle", "Photosynthesis", "Light: reflection", "Acids, bases and salts"],
-  Mathematics: ["Fractions", "Area of rectangles and squares", "Linear equations in one variable", "Pythagoras theorem"],
-  "Social Science": ["The Mughal Empire", "Our Constitution", "Resources and development", "Water resources"],
-  Physics: ["Newton's laws of motion", "Ohm's law", "Work and energy"],
-  Chemistry: ["Chemical reactions and equations", "Periodic classification", "Carbon and its compounds"],
-  EVS: ["Parts of a plant", "Our water", "Food we eat"],
+const COUNTS: Record<string, number[]> = { lesson: [5, 6, 7, 8, 10, 12], quiz: [3, 5, 8, 10, 15], paper: PAPER_MARKS };
+const DEFAULT_COUNT: Record<string, string> = { lesson: "8", quiz: "5", paper: "40" };
+const STAGES: Record<string, readonly (readonly [number, string])[]> = {
+  lesson: [
+    [0, "Reading the chapter and planning the lesson…"], [6, "Choosing the best layout for each slide…"],
+    [14, "Writing slides, diagrams and formulas…"], [32, "Adding activities and questions for the class…"], [50, "Final touches… almost there"],
+  ],
+  quiz: [[0, "Reading the chapter…"], [5, "Writing the questions…"], [14, "Checking the answers…"], [28, "Final touches… almost there"]],
+  paper: [
+    [0, "Setting out the sections and marks…"], [6, "Writing the questions…"], [28, "Writing case studies and long answers…"],
+    [50, "Preparing the answer key and marking scheme…"], [80, "Final touches… almost there"],
+  ],
+  recap: [[0, "Reading the chapter…"], [5, "Writing notes and homework…"], [14, "Writing the message for parents…"], [28, "Final touches… almost there"]],
 };
-const STAGES = [
-  [0, "Reading the topic and planning the lesson…"],
-  [6, "Choosing the best layout for each slide…"],
-  [14, "Writing slides, examples and formulas…"],
-  [32, "Adding activities and questions for the class…"],
-  [50, "Final touches… almost there"],
-] as const;
+const OTHER = "__other";
 const MAX_TOTAL = 4.2 * 1024 * 1024;
 
-type Form = { kind: string; board: string; grade: string; subject: string; language: string; topic: string; notes: string; count: string };
+type Form = { kind: string; board: string; grade: string; subject: string; language: string; topic: string; book: string; notes: string; count: string };
 
 /** Shrink large photos in the browser so uploads stay small and fast. */
 async function shrinkImage(file: File): Promise<File> {
@@ -70,9 +61,10 @@ export default function Create() {
   const { me } = useMe();
   const router = useRouter();
   const [f, setF] = useState<Form>({
-    kind: "lesson", board: "CBSE (NCERT)", grade: "7", subject: "Science", language: "English", topic: "", notes: "", count: "7",
+    kind: "lesson", board: "CBSE (NCERT)", grade: "7", subject: "Science", language: "English", topic: "", book: "", notes: "", count: "8",
   });
   const [source, setSource] = useState<"topic" | "material">("topic");
+  const [ownSubject, setOwnSubject] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [pasted, setPasted] = useState("");
   const [showPaste, setShowPaste] = useState(false);
@@ -88,7 +80,14 @@ export default function Create() {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("cp_form") || "null");
-      if (saved) setF((x) => ({ ...x, ...saved, topic: "", notes: "" }));
+      // A link can fill the form in, e.g. "Make a revision lesson" on the Progress page.
+      const link = Object.fromEntries([...new URLSearchParams(window.location.search)].filter(([k]) => ["kind", "board", "grade", "subject", "language", "topic", "notes"].includes(k)));
+      setF((x) => {
+        const next: Form = { ...x, ...saved, topic: "", book: "", notes: "", ...link };
+        if (!COUNTS[next.kind]?.includes(Number(next.count))) next.count = DEFAULT_COUNT[next.kind] ?? next.count;
+        setOwnSubject(!subjectsFor(next.grade).includes(next.subject));
+        return next;
+      });
     } catch {}
   }, []);
   useEffect(() => {
@@ -100,7 +99,19 @@ export default function Create() {
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: e.target.value });
   const setKind = (kind: string) =>
-    setF({ ...f, kind, count: kind === "lesson" ? "7" : kind === "quiz" ? "5" : f.count });
+    // A paper can hold several chapters; everything else takes one.
+    setF({ ...f, kind, count: DEFAULT_COUNT[kind] ?? f.count, ...(f.kind === "paper" && f.topic.includes(";") ? { topic: "", book: "" } : {}) });
+  const subjects = subjectsFor(f.grade);
+  function setClass(grade: string) {
+    // Moving between primary, middle and senior classes changes the subjects on offer.
+    const list = subjectsFor(grade);
+    const subject = ownSubject || list.includes(f.subject) ? f.subject : ["Physics", "Chemistry", "Biology"].includes(f.subject) && list.includes("Science") ? "Science" : list[0];
+    setF({ ...f, grade, subject, topic: "", book: "" });
+  }
+  function pickSubject(v: string) {
+    setOwnSubject(v === OTHER);
+    setF({ ...f, subject: v === OTHER ? "" : v, topic: "", book: "" });
+  }
 
   async function addFiles(list: FileList | File[] | null) {
     if (!list) return;
@@ -119,7 +130,7 @@ export default function Create() {
     setBusy(true);
     setSecs(0);
     timer.current = setInterval(() => setSecs((s) => s + 1), 1000);
-    const { topic, notes, ...keep } = f;
+    const { topic, notes, book, ...keep } = f;
     localStorage.setItem("cp_form", JSON.stringify(keep));
     try {
       let id: number;
@@ -151,16 +162,16 @@ export default function Create() {
   }
 
   const kind = KINDS.find((k) => k.id === f.kind)!;
-  const stage = [...STAGES].reverse().find(([t]) => secs >= t)?.[1] ?? STAGES[0][1];
-  const pct = Math.min(95, Math.round(100 * (1 - Math.exp(-secs / 28))));
-  const ideas = IDEAS[f.subject] ?? [];
+  const stages = STAGES[f.kind];
+  const stage = [...stages].reverse().find(([t]) => secs >= t)?.[1] ?? stages[0][1];
+  const pct = Math.min(95, Math.round(100 * (1 - Math.exp(-secs / (f.kind === "paper" ? 50 : 28)))));
 
   return (
     <Shell me={me}>
       <div className="page grid2 wide-left">
         <form className="stack" onSubmit={submit}>
           <div>
-            <p className="eyebrow">Good to see you, {me.user.name.split(" ")[0]}</p>
+            <p className="eyebrow">Good to see you, {/^\S{2,}[^.\s](\s|$)/.test(me.user.name) ? me.user.name.split(" ")[0] : me.user.name}</p>
             <h1 className="display">What are we teaching today?</h1>
             <p className="muted lede">Pick what you need. It is ready in about a minute, in the language your class learns in.</p>
           </div>
@@ -180,25 +191,46 @@ export default function Create() {
           </section>
 
           <section className="card stack">
-            <div className="step-label"><span>02</span> Start from</div>
+            <div className="step-label"><span>02</span> Your class</div>
+            <div className="fields4">
+              <div className="field">
+                <label htmlFor="board">Board</label>
+                <select id="board" value={f.board} onChange={set("board")}>{BOARDS.map((b) => <option key={b}>{b}</option>)}</select>
+              </div>
+              <div className="field">
+                <label htmlFor="grade">Class</label>
+                <select id="grade" value={f.grade} onChange={(e) => setClass(e.target.value)}>{CLASSES.map((c) => <option key={c} value={c}>Class {c}</option>)}</select>
+              </div>
+              <div className="field">
+                <label htmlFor="subject">Subject</label>
+                <select id="subject" value={ownSubject ? OTHER : f.subject} onChange={(e) => pickSubject(e.target.value)}>
+                  {subjects.map((x) => <option key={x}>{x}</option>)}
+                  <option value={OTHER}>Another subject…</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="language">Language</label>
+                <select id="language" value={f.language} onChange={set("language")}>{LANGUAGES.map((l) => <option key={l}>{l}</option>)}</select>
+              </div>
+            </div>
+            {ownSubject && (
+              <div className="field">
+                <label htmlFor="own-subject">Subject name</label>
+                <input id="own-subject" autoFocus value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value, topic: "", book: "" })} required maxLength={60} placeholder="e.g. Sanskrit, Art, Environmental Science" />
+              </div>
+            )}
+          </section>
+
+          <section className="card stack">
+            <div className="step-label"><span>03</span> {f.kind === "paper" ? "Which chapters?" : "Which chapter?"}</div>
             <div className="seg">
-              <button type="button" className={source === "topic" ? "on" : ""} onClick={() => setSource("topic")}><Icon name="book" size={17} />A topic or chapter</button>
+              <button type="button" className={source === "topic" ? "on" : ""} onClick={() => setSource("topic")}><Icon name="book" size={17} />From the textbook</button>
               <button type="button" className={source === "material" ? "on" : ""} onClick={() => setSource("material")}><Icon name="upload" size={17} />My own material</button>
             </div>
 
             {source === "topic" ? (
-              <>
-                <div className="field">
-                  <label htmlFor="topic">Chapter or topic</label>
-                  <input id="topic" className="input-lg" placeholder="e.g. The water cycle, Fractions, The Mughal Empire" value={f.topic} onChange={set("topic")} required maxLength={200} />
-                </div>
-                {ideas.length > 0 && !f.topic && (
-                  <div className="chips small">
-                    <span className="muted">Try:</span>
-                    {ideas.map((t) => <button type="button" key={t} className="chip" onClick={() => setF({ ...f, topic: t })}>{t}</button>)}
-                  </div>
-                )}
-              </>
+              <ChapterPicker board={f.board} grade={f.grade} subject={f.subject} value={f.topic} multi={f.kind === "paper"}
+                onChange={(p) => setF((x) => ({ ...x, ...p }))} />
             ) : (
               <>
                 <div
@@ -257,40 +289,22 @@ export default function Create() {
           </section>
 
           <section className="card stack">
-            <div className="step-label"><span>03</span> Your class</div>
-            <div className="fields4">
-              <div className="field">
-                <label htmlFor="board">Board</label>
-                <select id="board" value={f.board} onChange={set("board")}>{BOARDS.map((b) => <option key={b}>{b}</option>)}</select>
-              </div>
-              <div className="field">
-                <label htmlFor="grade">Class</label>
-                <select id="grade" value={f.grade} onChange={set("grade")}>{CLASSES.map((c) => <option key={c} value={c}>Class {c}</option>)}</select>
-              </div>
-              <div className="field">
-                <label htmlFor="subject">Subject</label>
-                <input id="subject" list="subjects" value={f.subject} onChange={set("subject")} required />
-                <datalist id="subjects">{SUBJECTS.map((s) => <option key={s} value={s} />)}</datalist>
-              </div>
-              <div className="field">
-                <label htmlFor="language">Language</label>
-                <select id="language" value={f.language} onChange={set("language")}>{LANGUAGES.map((l) => <option key={l}>{l}</option>)}</select>
-              </div>
-            </div>
+            <div className="step-label"><span>04</span> Details</div>
             <div className="fields2">
               {f.kind !== "recap" && (
                 <div className="field">
-                  <label htmlFor="count">{f.kind === "lesson" ? "Slides" : "Questions"}</label>
+                  <label htmlFor="count">{f.kind === "lesson" ? "Slides" : f.kind === "paper" ? "Total marks" : "Questions"}</label>
                   <select id="count" value={f.count} onChange={set("count")}>
-                    {(f.kind === "lesson" ? [5, 6, 7, 8, 10, 12] : [3, 5, 8, 10, 15]).map((n) => <option key={n}>{n}</option>)}
+                    {COUNTS[f.kind].map((n) => <option key={n} value={n}>{f.kind === "paper" ? `${n} marks, ${timeText(paperTime(n))}` : n}</option>)}
                   </select>
                 </div>
               )}
               <div className="field">
                 <label htmlFor="notes">Notes for the AI <span className="muted">(optional)</span></label>
-                <input id="notes" placeholder="e.g. Weak class, use simple words" value={f.notes} onChange={set("notes")} maxLength={600} />
+                <input id="notes" placeholder={f.kind === "paper" ? "e.g. Easier than last term, more numericals" : "e.g. Weak class, use simple words"} value={f.notes} onChange={set("notes")} maxLength={600} />
               </div>
             </div>
+            {f.kind === "paper" && <PaperPlan grade={f.grade} board={f.board} marks={Number(f.count)} />}
           </section>
 
           {err && <div className="alert">{err}</div>}
@@ -301,7 +315,7 @@ export default function Create() {
                 <span className="muted">{secs}s</span>
               </div>
               <div className="size-meter" style={{ marginTop: 12 }}><i style={{ width: `${pct}%` }} /></div>
-              <p className="small muted" style={{ marginBottom: 0 }}>Usually 20–60 seconds{source === "material" ? ", a little longer for big files" : ""}. Keep this page open.</p>
+              <p className="small muted" style={{ marginBottom: 0 }}>{f.kind === "paper" ? "Usually 1–2 minutes" : "Usually 20–60 seconds"}{source === "material" ? ", a little longer for big files" : ""}. Keep this page open.</p>
             </div>
           ) : (
             <button className="big full gen-btn" disabled={Boolean(me.school?.blocked) || (source === "material" && tooBig)}>
@@ -339,5 +353,22 @@ export default function Create() {
         </aside>
       </div>
     </Shell>
+  );
+}
+
+/** What the paper will contain, before spending a generation on it. */
+function PaperPlan({ grade, board, marks }: { grade: string; board: string; marks: number }) {
+  const bp = blueprint(grade, marks);
+  const share = Math.round(competencyTarget(grade) * 100);
+  return (
+    <div className="paper-plan">
+      <div className="plan-rows">
+        {bp.sections.map((s) => <div key={s.name}><b>{s.name}</b><span>{s.note}</span></div>)}
+      </div>
+      <p className="small muted">
+        {share === 50 ? "About half" : `About ${share}%`} of the marks go to competency questions, which ask students to use an idea in a new situation.
+        {Number(grade) >= 11 && /CBSE/.test(board) ? " This is the share CBSE sets for Classes 11 and 12." : ""}
+      </p>
+    </div>
   );
 }

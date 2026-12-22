@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Formula, Rich } from "./rich";
 import { Icon } from "./icons";
+import { Diagram, Simulation, canDraw, diagramSteps } from "./diagram";
 import { resolveSlideIcon } from "@/lib/slide-icons";
+import type { DiagramData } from "@/lib/diagrams";
 
 /* ============================================================================
    Slide model
@@ -17,6 +19,8 @@ export interface Slide {
   compare?: { left_title: string; right_title: string; rows: { left: string; right: string }[] };
   formula?: { latex: string; caption: string; terms: { symbol: string; meaning: string }[] };
   fact?: { value: string; label: string };
+  diagram?: DiagramData;
+  simulation?: string;
   activity_minutes?: number;
   ask_the_class?: string;
   board_activity?: string;
@@ -64,6 +68,8 @@ export function revealCount(s: Slide) {
     case "fact": return 1 + (s.points?.length ?? 0);
     case "formula": return s.formula?.terms?.length ? 1 : 0;
     case "terms": return s.terms?.length ?? 0;
+    case "diagram": return canDraw(s.diagram) ? diagramSteps(s.diagram) : s.points?.length ?? 0;
+    case "simulation": return s.points?.length ?? 0;
     default: return 0;
   }
 }
@@ -101,6 +107,7 @@ function overflowing(fit: HTMLElement) {
       const w = e.offsetWidth;
       const h = e.offsetHeight;
       if (e.dataset.fitIn === "center") { x -= w / 2; y -= h / 2; }
+      else if (e.dataset.fitIn === "middle") y -= h / 2;
       return { left: x, top: y, right: x + w, bottom: y + h };
     });
     for (const r of rs) {
@@ -162,8 +169,8 @@ function useFit(dep: unknown) {
    on a laptop, an 86" panel or a thumbnail.
    ========================================================================== */
 export function SlideView({
-  s, index, total, meta, shown = Infinity, animate = true,
-}: { s: Slide; index: number; total: number; meta?: string; shown?: number; animate?: boolean }) {
+  s, index, total, meta, shown = Infinity, animate = true, live = false, language,
+}: { s: Slide; index: number; total: number; meta?: string; shown?: number; animate?: boolean; live?: boolean; language?: string }) {
   const all = shown === Infinity;
   // Each revealable item: hidden until its turn; when everything shows at once, they stagger in.
   const rv = (k: number): { className: string; style?: CSSProperties } =>
@@ -359,8 +366,12 @@ export function SlideView({
       );
       break;
 
-    default: // bullets
-      body = (
+    case "simulation":
+      body = <Simulation id={s.simulation ?? ""} points={s.points ?? []} rv={rv} live={live} language={language} />;
+      break;
+
+    default: // bullets, or a diagram that has nothing to draw
+      body = s.layout === "diagram" && canDraw(s.diagram) ? <Diagram d={s.diagram!} rv={rv} /> : (
         <ol className="ly ly-bullets">
           {(s.points ?? []).map((p, k) => (
             <li key={k} {...rv(k)}>
@@ -537,7 +548,7 @@ function Timer({ minutes }: { minutes: number }) {
    ========================================================================== */
 const PEN_COLORS = ["#E5484D", "#F5A524", "#3E63DD", "#30A46C", "#1C2024", "#FFFFFF"];
 
-export function Presenter({ lesson, meta }: { lesson: any; meta: string }) {
+export function Presenter({ lesson, meta, language }: { lesson: any; meta: string; language?: string }) {
   const slides = useMemo(() => lessonSlides(lesson), [lesson]);
   const total = slides.length;
   const [i, setI] = useState(0);
@@ -716,7 +727,7 @@ export function Presenter({ lesson, meta }: { lesson: any; meta: string }) {
             }}
           >
             <div key={i} className={`slide-anim ${dir}`}>
-              <SlideView s={s} index={i} total={total} meta={meta} shown={visible} />
+              <SlideView s={s} index={i} total={total} meta={meta} shown={visible} live language={language} />
             </div>
             <canvas
               ref={canvas}

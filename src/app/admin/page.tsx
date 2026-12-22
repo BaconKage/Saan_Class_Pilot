@@ -1,6 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { api, fmtDate, fmtDateTime, Loading, Shell, useMe } from "@/components/client";
+import { Icon } from "@/components/icons";
+import { ask, toast } from "@/components/ui";
 
 export default function Admin() {
   const { me } = useMe();
@@ -158,13 +161,16 @@ function SchoolPanel({ school, role, partners, defaultLimit, onChange, onNotice 
     } catch (e: any) { setErr(e.message); }
   }
   async function reset(u: any) {
-    if (!confirm(`Reset the password for ${u.name}?`)) return;
-    const r = await api(`/api/admin/users/${u.id}`, { method: "PATCH" });
-    onNotice(`New temporary password for ${u.name}: ${r.temp_password}`);
+    if (!(await ask({ title: `Reset the password for ${u.name}?`, body: "Their current password stops working and they are signed out everywhere. You get a temporary password to give them.", action: "Reset password" }))) return;
+    try {
+      const r = await api(`/api/admin/users/${u.id}`, { method: "PATCH" });
+      onNotice(`New temporary password for ${u.name}: ${r.temp_password}`);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (e: any) { toast(e.message, "bad"); }
   }
   async function removeUser(u: any) {
-    if (!confirm(`Remove ${u.name}'s account? Their lessons stay in the school library only if shared.`)) return;
-    try { await api(`/api/admin/users/${u.id}`, { method: "DELETE" }); loadUsers(); onChange(); } catch (e: any) { alert(e.message); }
+    if (!(await ask({ title: `Remove ${u.name}'s account?`, body: "They can no longer sign in. Lessons they shared stay in the school library.", action: "Remove", danger: true }))) return;
+    try { await api(`/api/admin/users/${u.id}`, { method: "DELETE" }); loadUsers(); onChange(); toast(`${u.name}'s account was removed.`); } catch (e: any) { toast(e.message, "bad"); }
   }
 
   return (
@@ -172,6 +178,7 @@ function SchoolPanel({ school, role, partners, defaultLimit, onChange, onNotice 
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 style={{ margin: 0 }}>{school.name}</h2>
         {school.blocked && <span className="alert" style={{ padding: "4px 10px" }}>{school.blocked}</span>}
+        <Link href={`/app/report?school=${school.id}`} className="btn secondary"><Icon name="chart" size={17} />Monthly report</Link>
       </div>
       {err && <div className="alert">{err}</div>}
 
@@ -185,12 +192,12 @@ function SchoolPanel({ school, role, partners, defaultLimit, onChange, onNotice 
         </p>
         <div className="row">
           <input readOnly value={inviteUrl} style={{ flex: 1, minWidth: 260 }} onFocus={(e) => e.target.select()} />
-          <button className="secondary" onClick={() => navigator.clipboard.writeText(inviteUrl)}>Copy link</button>
+          <button className="secondary" onClick={() => navigator.clipboard.writeText(inviteUrl).then(() => toast("Link copied."), () => toast("Could not copy. Select the link and copy it.", "bad"))}>Copy link</button>
           <a className="btn secondary" target="_blank" rel="noreferrer"
             href={`https://wa.me/?text=${encodeURIComponent(`Join ${school.name} on ClassPilot to create AI lessons and quizzes for your class: ${inviteUrl}`)}`}>
             Share on WhatsApp
           </a>
-          <button className="ghost" onClick={() => confirm("Make a new code? The old code will stop working for new sign-ups.") && patch({ new_code: true })}>New code</button>
+          <button className="ghost" onClick={async () => (await ask({ title: "Make a new school code?", body: "The old code and link stop working for new sign-ups. Teachers who already joined are not affected.", action: "Make new code" })) && patch({ new_code: true })}>New code</button>
         </div>
       </div>
 
@@ -218,11 +225,14 @@ function SchoolPanel({ school, role, partners, defaultLimit, onChange, onNotice 
           {school.status === "paused" ? (
             <button className="secondary" style={{ alignSelf: "flex-end" }} onClick={() => patch({ status: "active" })}>Resume school</button>
           ) : (
-            <button className="danger" style={{ alignSelf: "flex-end" }} onClick={() => confirm("Pause this school? Teachers can sign in but can't generate.") && patch({ status: "paused" })}>Pause school</button>
+            <button className="danger" style={{ alignSelf: "flex-end" }} onClick={async () => (await ask({ title: `Pause ${school.name}?`, body: "Teachers can still sign in and use what they made, but cannot make anything new.", action: "Pause school" })) && patch({ status: "paused" })}>Pause school</button>
           )}
           {role === "saan_admin" && (
             <button className="danger" style={{ alignSelf: "flex-end" }}
-              onClick={async () => { if (prompt(`Type DELETE to permanently delete ${school.name}, its accounts and all its lessons.`) === "DELETE") { await api(`/api/admin/schools/${school.id}`, { method: "DELETE" }); onChange(); } }}>
+              onClick={async () => {
+                if (!(await ask({ title: `Delete ${school.name}?`, body: "This deletes the school, all its accounts and all its lessons for good. It cannot be undone.", action: "Delete school", danger: true, typeToConfirm: "DELETE" }))) return;
+                try { await api(`/api/admin/schools/${school.id}`, { method: "DELETE" }); onChange(); toast(`${school.name} was deleted.`); } catch (e: any) { toast(e.message, "bad"); }
+              }}>
               Delete
             </button>
           )}
@@ -245,10 +255,10 @@ function SchoolPanel({ school, role, partners, defaultLimit, onChange, onNotice 
                   <td>{u.last_login ? fmtDateTime(u.last_login) : "—"}</td>
                   <td>{u.items}</td>
                   <td>{u.last_generated ? fmtDateTime(u.last_generated) : "—"}</td>
-                  <td className="row" style={{ flexWrap: "nowrap" }}>
+                  <td><div className="row" style={{ flexWrap: "nowrap" }}>
                     {(staff || u.role === "teacher") && <button className="ghost" onClick={() => reset(u)}>Reset password</button>}
                     {(staff || u.role === "teacher") && <button className="ghost" onClick={() => removeUser(u)}>Remove</button>}
-                  </td>
+                  </div></td>
                 </tr>
               ))}
             </tbody>

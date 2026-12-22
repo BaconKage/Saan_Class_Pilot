@@ -54,6 +54,7 @@ export default function Join() {
             <input id="pw" type="password" autoComplete="new-password" minLength={8} value={f.password} onChange={set("password")} required />
           </div>
           <button className="full big" disabled={busy}>{busy ? <><span className="spinner" />Creating your account…</> : <>Create account<Icon name="arrow-right" size={18} className="nudge" /></>}</button>
+          <p className="small muted">By creating an account you agree to the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy page</Link>.</p>
           <p className="small muted">Already have an account? <Link href="/login">Sign in</Link>.</p>
         </form>
     </AuthFrame>

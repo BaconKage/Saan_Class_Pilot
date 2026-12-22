@@ -1,5 +1,5 @@
 import { q, q1 } from "@/lib/db";
-import { hashPassword, requireUser, tempPassword } from "@/lib/auth";
+import { requireUser, setPassword, tempPassword } from "@/lib/auth";
 import { HttpError, route } from "@/lib/http";
 import { assertSchoolAccess } from "@/lib/school";
 
@@ -23,7 +23,7 @@ async function target(ctx: Ctx) {
 export const PATCH = route(async (_req: Request, ctx: Ctx) => {
   const t = await target(ctx);
   const password = tempPassword();
-  await q(`UPDATE users SET password_hash = $1 WHERE id = $2`, [await hashPassword(password), t.id]);
+  await setPassword(t.id, password);
   return { temp_password: password };
 });
 

@@ -156,6 +156,39 @@ const SCHEMA = [
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (player_id, q_index)
   )`,
+  `ALTER TABLE quiz_sessions ADD COLUMN IF NOT EXISTS section TEXT`,
+  `ALTER TABLE quiz_sessions ADD COLUMN IF NOT EXISTS recorded BOOLEAN NOT NULL DEFAULT false`,
+  // Class results kept after a live quiz: totals per question only. No nicknames, no single student's answers.
+  `CREATE TABLE IF NOT EXISTS quiz_runs (
+    id SERIAL PRIMARY KEY,
+    school_id INT REFERENCES schools(id) ON DELETE CASCADE,
+    user_id INT REFERENCES users(id) ON DELETE SET NULL,
+    item_id INT REFERENCES items(id) ON DELETE SET NULL,
+    title TEXT, grade TEXT, section TEXT, subject TEXT, topic TEXT,
+    players INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS quiz_runs_school_idx ON quiz_runs(school_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS quiz_run_questions (
+    id SERIAL PRIMARY KEY,
+    run_id INT NOT NULL REFERENCES quiz_runs(id) ON DELETE CASCADE,
+    q_index INT NOT NULL,
+    concept TEXT, question TEXT,
+    answered INT NOT NULL DEFAULT 0,
+    correct INT NOT NULL DEFAULT 0
+  )`,
+  `CREATE INDEX IF NOT EXISTS quiz_run_questions_idx ON quiz_run_questions(run_id)`,
+  `ALTER TABLE usage_log ADD COLUMN IF NOT EXISTS grade TEXT`,
+  `ALTER TABLE usage_log ADD COLUMN IF NOT EXISTS subject TEXT`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ`,
+  `CREATE TABLE IF NOT EXISTS password_resets (
+    id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT UNIQUE NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
 ];
 
 async function migrate() {

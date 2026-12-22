@@ -31,6 +31,7 @@ const EMOJI: Record<string, SlideIcon> = {
 const BY_LAYOUT: Record<string, SlideIcon> = {
   intro: "book", bullets: "bulb", cycle: "cycle", steps: "steps", compare: "scale", formula: "sigma", fact: "star",
   example: "pencil", activity: "hand", summary: "checklist", terms: "key",
+  diagram: "eye", simulation: "gear",
 };
 
 export function resolveSlideIcon(icon: string | undefined, layout: string): SlideIcon {

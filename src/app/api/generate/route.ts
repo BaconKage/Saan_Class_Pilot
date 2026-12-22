@@ -34,7 +34,7 @@ export const POST = route(async (req: Request) => {
   }
 
   const kind = str(b.kind, "Type") as Kind;
-  if (!["lesson", "quiz", "recap"].includes(kind)) throw new HttpError(400, "Unknown type.");
+  if (!["lesson", "quiz", "recap", "paper"].includes(kind)) throw new HttpError(400, "Unknown type.");
 
   let source: any = undefined;
   let base = {
@@ -42,7 +42,7 @@ export const POST = route(async (req: Request) => {
     grade: str(b.grade, "Class", 20, false),
     subject: str(b.subject, "Subject", 60, false),
     language: str(b.language, "Language", 60, false) || "English",
-    topic: str(b.topic, "Topic", 200, false),
+    topic: str(b.topic, "Topic", 900, false), // a paper can cover many chapters
   };
 
   // "Make a quiz / recap from this lesson"
@@ -68,6 +68,7 @@ export const POST = route(async (req: Request) => {
   const t0 = Date.now();
   const result = await generate({
     kind, ...base,
+    book: str(b.book, "Book", 200, false) || undefined,
     notes: str(b.notes, "Notes", 600, false) || undefined,
     count: b.count ? Number(b.count) : undefined,
     source,
@@ -75,8 +76,8 @@ export const POST = route(async (req: Request) => {
   });
 
   await q(
-    `INSERT INTO usage_log (school_id, user_id, kind, model, input_tokens, output_tokens, seconds) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [u.school_id, u.id, kind, result.model, result.inputTokens, result.outputTokens, (Date.now() - t0) / 1000],
+    `INSERT INTO usage_log (school_id, user_id, kind, model, input_tokens, output_tokens, seconds, grade, subject) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [u.school_id, u.id, kind, result.model, result.inputTokens, result.outputTokens, (Date.now() - t0) / 1000, base.grade, base.subject],
   );
 
   const title = String(result.content.title || base.topic || sourceName || "Lesson").slice(0, 200);
