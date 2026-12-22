@@ -62,7 +62,7 @@ export default function ItemPage() {
       const x = await import("@/lib/export-slides");
       const title = plainText(item.title);
       if (what === "pdf") await x.slidesPdf(printBox.current, title, onStep);
-      else await x.slidesPptx(printBox.current, lessonSlides(item.content), { title, meta, language: item.language }, onStep);
+      else await x.slidesPptx(printBox.current, lessonSlides(item.content, item.language), { title, meta, language: item.language }, onStep);
       toast("Saved to your downloads.");
     } catch (e) {
       console.error(e);
@@ -149,8 +149,8 @@ export default function ItemPage() {
           <>
             <Presenter lesson={item.content} meta={meta} language={item.language} />
             <div className="print-only" ref={printBox} aria-hidden inert>
-              {lessonSlides(item.content).map((s, k, all) => (
-                <div key={k} className="stage th-classic"><SlideView s={s} index={k} total={all.length} meta={meta} animate={false} /></div>
+              {lessonSlides(item.content, item.language).map((s, k, all) => (
+                <div key={k} className="stage th-classic"><SlideView s={s} index={k} total={all.length} meta={meta} animate={false} language={item.language} /></div>
               ))}
             </div>
           </>
@@ -345,7 +345,7 @@ function Editor({ item, meta, onCancel, onSave }: { item: any; meta: string; onC
       {item.kind === "lesson" && (
         <>
           {(c.slides ?? []).map((s: any, k: number) => (
-            <SlideEditor key={k} s={s} k={k} count={c.slides.length} meta={meta}
+            <SlideEditor key={k} s={s} k={k} count={c.slides.length} meta={meta} language={item.language}
               set={(fn) => upd((n) => fn(n.slides[k]))}
               move={(d) => upd((n) => { const [x] = n.slides.splice(k, 1); n.slides.splice(k + d, 0, x); })}
               remove={() => upd((n) => n.slides.splice(k, 1))}
@@ -392,18 +392,19 @@ function Editor({ item, meta, onCancel, onSave }: { item: any; meta: string; onC
   );
 }
 
-function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
-  s: any; k: number; count: number; meta: string; set: (fn: (s: any) => void) => void;
+function SlideEditor({ s, k, count, meta, language, set, move, remove, duplicate }: {
+  s: any; k: number; count: number; meta: string; language?: string; set: (fn: (s: any) => void) => void;
   move: (d: number) => void; remove: () => void; duplicate: () => void;
 }) {
   const layout = s.layout || "bullets";
   const steps: { title: string; detail: string }[] = s.steps ?? [];
   const cmp = s.compare ?? { left_title: "", right_title: "", rows: [] };
   const fm = s.formula ?? { latex: "", caption: "", terms: [] };
-  const usesPoints = ["intro", "bullets", "formula", "fact", "example", "simulation", "activity", "summary"].includes(layout);
+  const usesPoints = ["intro", "bullets", "formula", "fact", "example", "simulation", "activity", "summary", "diagram", "compare"].includes(layout);
   const usesSteps = ["cycle", "steps", "example"].includes(layout);
   const pointsLabel =
     layout === "example" ? "Final answer" : layout === "activity" ? "Instructions (one per line)" : layout === "simulation" ? "Things to try (one per line)" :
+    layout === "diagram" ? "Points to explain (teacher notes, one per line)" : layout === "compare" ? "Extra line under the table (optional)" :
     layout === "fact" || layout === "formula" ? "Extra lines (optional, one per line)" : "Points (one per line)";
 
   return (
@@ -444,7 +445,7 @@ function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
         )}
         {usesPoints && (
           <div className="field"><label>{pointsLabel}</label>
-            <textarea rows={layout === "example" ? 1 : 4} value={lines(s.points)} onChange={(e) => set((x) => (x.points = toLines(e.target.value)))} />
+            <textarea rows={layout === "example" || layout === "compare" ? 1 : layout === "diagram" ? 3 : 4} value={lines(s.points)} onChange={(e) => set((x) => (x.points = toLines(e.target.value)))} />
           </div>
         )}
         {usesSteps && (
@@ -526,7 +527,7 @@ function SlideEditor({ s, k, count, meta, set, move, remove, duplicate }: {
       <div className="se-preview">
         <div className="small muted" style={{ marginBottom: 6 }}>Live preview</div>
         <div className="stage th-classic">
-          <SlideView s={{ ...s, layout, points: clean(s.points) }} index={k} total={count} meta={meta} />
+          <SlideView s={{ ...s, layout, points: clean(s.points) }} index={k} total={count} meta={meta} language={language} />
         </div>
       </div>
     </div>

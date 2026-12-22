@@ -33,5 +33,14 @@ export const GET = route(async () => {
      ORDER BY l.created_at DESC LIMIT 25`,
     scope.params,
   );
-  return { role: u.role, schools, partners, recent, ai: { configured: aiConfigured(), model: MODEL }, defaultLimit };
+  // The AI bill includes what SAAN staff make while testing and demonstrating, which no school row shows.
+  let staff = { gens: 0, cost_usd: 0 };
+  if (u.role === "saan_admin") {
+    const [x] = await q<any>(
+      `SELECT count(*)::int AS gens, COALESCE(sum(input_tokens),0)::int AS i, COALESCE(sum(output_tokens),0)::int AS o
+       FROM usage_log WHERE school_id IS NULL AND created_at > now() - interval '30 days'`,
+    );
+    staff = { gens: x.gens, cost_usd: Number(estimateUsd(MODEL, x.i, x.o).toFixed(2)) };
+  }
+  return { staff, role: u.role, schools, partners, recent, ai: { configured: aiConfigured(), model: MODEL }, defaultLimit };
 });

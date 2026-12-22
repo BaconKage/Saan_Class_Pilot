@@ -13,21 +13,20 @@ async function own(ctx: Ctx) {
   return s;
 }
 
-/** The panel polls this every ~1.5 s. */
-export const GET = route(async (_req: Request, ctx: Ctx) => {
-  const s = await own(ctx);
+/** Everything the panel shows. The lookups run side by side. */
+async function board(s: any) {
   const questions = s.quiz.questions ?? [];
-  const players = await q<{ nickname: string }>(
-    `SELECT nickname FROM quiz_players WHERE session_id = $1 ORDER BY created_at`,
-    [s.id],
-  );
+  const [players, rows, top] = await Promise.all([
+    q<{ nickname: string }>(`SELECT nickname FROM quiz_players WHERE session_id = $1 ORDER BY created_at`, [s.id]),
+    q<{ choice: number; n: number }>(
+      `SELECT choice, count(*)::int AS n FROM quiz_answers WHERE session_id = $1 AND q_index = $2 GROUP BY choice`,
+      [s.id, s.current_q],
+    ),
+    leaderboard(s.id),
+  ]);
   let counts: number[] = [];
   let answered = 0;
   if (s.current_q >= 0) {
-    const rows = await q<{ choice: number; n: number }>(
-      `SELECT choice, count(*)::int AS n FROM quiz_answers WHERE session_id = $1 AND q_index = $2 GROUP BY choice`,
-      [s.id, s.current_q],
-    );
     const opts = questions[s.current_q]?.options?.length ?? 4;
     counts = Array.from({ length: opts }, (_, i) => rows.find((r) => r.choice === i)?.n ?? 0);
     answered = counts.reduce((a, b) => a + b, 0);
@@ -44,11 +43,14 @@ export const GET = route(async (_req: Request, ctx: Ctx) => {
     players: players.map((p) => p.nickname),
     counts,
     answered,
-    leaderboard: await leaderboard(s.id),
+    leaderboard: top,
   };
-});
+}
 
-/** Teacher controls: next question, reveal answer, end. */
+/** The panel polls this every ~1.5 s. */
+export const GET = route(async (_req: Request, ctx: Ctx) => board(await own(ctx)));
+
+/** Teacher controls: next question, reveal answer, end. Sends back the new board, so a tap needs one request, not two. */
 export const POST = route(async (req: Request, ctx: Ctx) => {
   const s = await own(ctx);
   const { action, section } = await body<{ action: string; section?: string }>(req);
@@ -69,5 +71,5 @@ export const POST = route(async (req: Request, ctx: Ctx) => {
   } else {
     throw new HttpError(400, "Unknown action.");
   }
-  return { ok: true };
+  return board(await sessionByCode(s.code));
 });

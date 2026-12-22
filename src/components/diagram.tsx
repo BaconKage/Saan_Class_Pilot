@@ -7,6 +7,7 @@ import { Rich } from "./rich";
 import { DATA_DIAGRAMS, LIBRARY, diagramLabels, type DiagramData } from "@/lib/diagrams";
 import { compile, fmtNum, niceStep } from "@/lib/graph";
 import { SIMS, SIM_CREDIT, simUrl } from "@/lib/sims";
+import { slideWords } from "@/lib/slide-words";
 
 type Rv = (k: number) => { className: string; style?: CSSProperties };
 
@@ -421,7 +422,7 @@ export function Simulation({ id, points, rv, live, language }: { id: string; poi
         <button type="button" className="sim-open" disabled={!live} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
           <span className="sim-play"><Icon name="play" size="100%" /></span>
           <b>{sim.title}</b>
-          <span className="sim-hint">Open the simulation</span>
+          <span className="sim-hint">{slideWords(language).openSim}</span>
         </button>
         <p className="sim-credit">{SIM_CREDIT}</p>
       </div>

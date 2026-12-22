@@ -5,9 +5,10 @@
  *   because PowerPoint cannot be handed our formulas and diagrams as live objects.
  */
 import { toCanvas } from "html-to-image";
-import type { Slide } from "@/components/slides";
+import { pointsForTeacher, type Slide } from "@/components/slides";
 import { fileName, saveBlob } from "./docx";
 import { plainText } from "@/components/rich";
+import { slideWords } from "./slide-words";
 
 /** The @font-face rules this page has really loaded, with the font files inside, so pictures use the right letters. */
 async function loadedFontCss(): Promise<string> {
@@ -145,6 +146,7 @@ export async function slidesPptx(box: HTMLElement, slides: Slide[], o: { title: 
   const acc = (getComputedStyle(document.documentElement).getPropertyValue("--brand").trim().match(/^#([0-9a-f]{6})$/i)?.[1] ?? "0F766E").toUpperCase();
   const rect = p.ShapeType.rect, round = p.ShapeType.roundRect, oval = p.ShapeType.ellipse;
   const t = plainText;
+  const words = slideWords(o.language);
 
   await withStages(box, async (stages) => {
     const fontEmbedCSS = slides.some((s) => !NATIVE.has(s.layout) || hasMath(s)) ? await loadedFontCss() : "";
@@ -193,13 +195,16 @@ export async function slidesPptx(box: HTMLElement, slides: Slide[], o: { title: 
         case "compare": {
           const c = s.compare!;
           const n = c.rows.length + 1;
+          const note = (s.points ?? []).join("  ");
+          const rowH = Math.min(note ? 0.85 : 0.95, (H - (note ? 0.6 : 0)) / n);
           const all = c.rows.map((r) => `${t(r.left)}${t(r.right)}`).join("").length;
           const fs = all > 700 ? 14 : all > 420 ? 16 : 19;
           pg.addTable(
             [[c.left_title, c.right_title].map((x) => ({ text: t(x), options: { bold: true, color: "FFFFFF", fill: { color: acc }, fontSize: fs + 2 } })),
               ...c.rows.map((r) => [r.left, r.right].map((x) => ({ text: t(x), options: { color: INK, fill: { color: CARD }, fontSize: fs } })))],
-            { x: X, y: Y, w: W, colW: [W / 2, W / 2], rowH: Math.min(0.95, H / n), fontFace: font, valign: "middle", margin: [0.06, 0.18, 0.06, 0.18], border: { type: "solid", pt: 1, color: LINE } },
+            { x: X, y: Y, w: W, colW: [W / 2, W / 2], rowH, fontFace: font, valign: "middle", margin: [0.06, 0.18, 0.06, 0.18], border: { type: "solid", pt: 1, color: LINE } },
           );
+          if (note) text(note, { x: X + 0.18, y: Math.min(Y + rowH * n + 0.15, Y + H - 0.5), w: W - 0.18, h: 0.5, max: 16, color: INK2 });
           break;
         }
         case "fact":
@@ -223,7 +228,7 @@ export async function slidesPptx(box: HTMLElement, slides: Slide[], o: { title: 
           let x0 = X, w = W;
           if (s.layout === "example") {
             pg.addShape(round, { x: X, y: Y, w: 4.1, h: H, rectRadius: 0.08, fill: { color: CARD }, line: { color: LINE, width: 1 } });
-            text("Problem", { x: X + 0.25, y: Y + 0.2, w: 3.6, h: 0.35, max: 13, bold: true, color: acc });
+            text(words.problem, { x: X + 0.25, y: Y + 0.2, w: 3.6, h: 0.35, max: 13, bold: true, color: acc });
             text(s.subheading ?? "", { x: X + 0.25, y: Y + 0.65, w: 3.6, h: H - 0.9, max: 20, valign: "top" });
             x0 = X + 4.5; w = W - 4.5;
           }
@@ -257,11 +262,12 @@ export async function slidesPptx(box: HTMLElement, slides: Slide[], o: { title: 
           if (act) {
             pg.addShape(oval, { x: 9.75, y: Y + 0.4, w: 2.6, h: 2.6, fill: { color: CARD }, line: { color: acc, width: 6 } });
             text(`${s.activity_minutes || 3}`, { x: 9.75, y: Y + 0.95, w: 2.6, h: 0.9, max: 48, bold: true, align: "center" });
-            text("minutes", { x: 9.75, y: Y + 1.85, w: 2.6, h: 0.4, max: 15, color: MUTED, align: "center" });
+            text(words.minutes, { x: 9.75, y: Y + 1.85, w: 2.6, h: 0.4, max: 15, color: MUTED, align: "center" });
           }
         }
       }
-      const notes = [s.ask_the_class && `Ask the class: ${t(s.ask_the_class)}`, s.board_activity && `Board activity: ${t(s.board_activity)}`, s.visual_idea && `Idea for a visual: ${t(s.visual_idea)}`].filter(Boolean).join("\n\n");
+      const say = pointsForTeacher(s);
+      const notes = [say.length && `Explain:\n${say.map((x) => `- ${t(x)}`).join("\n")}`, s.ask_the_class && `Ask the class: ${t(s.ask_the_class)}`, s.board_activity && `Board activity: ${t(s.board_activity)}`, s.visual_idea && `Idea for a visual: ${t(s.visual_idea)}`].filter(Boolean).join("\n\n");
       if (notes) pg.addNotes(notes);
     }
   });

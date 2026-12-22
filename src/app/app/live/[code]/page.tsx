@@ -17,6 +17,7 @@ export default function LiveBoard() {
   const [joinUrl, setJoinUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const taps = useRef(0); // a poll that began before the latest tap is out of date
 
   useEffect(() => {
     const url = `${window.location.origin}/play?code=${code}`;
@@ -28,9 +29,10 @@ export default function LiveBoard() {
     if (!me?.user) return;
     let alive = true;
     async function tick() {
+      const from = taps.current;
       try {
         const d = await api(`/api/live/${code}`);
-        if (alive) { setS(d); setErr(""); }
+        if (alive && from === taps.current) { setS(d); setErr(""); }
       } catch (e: any) {
         if (alive) setErr(e.message);
       }
@@ -42,9 +44,11 @@ export default function LiveBoard() {
 
   async function act(action: string, extra: object = {}) {
     setBusy(true);
+    taps.current++;
     try {
-      await api(`/api/live/${code}`, { body: { action, ...extra } });
-      setS(await api(`/api/live/${code}`));
+      const d = await api(`/api/live/${code}`, { body: { action, ...extra } });
+      taps.current++;
+      setS(d);
     } catch (e: any) {
       toast(e.message, "bad");
     }

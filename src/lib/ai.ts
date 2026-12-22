@@ -5,6 +5,7 @@ import type { MaterialPart } from "./material";
 import { SLIDE_ICONS } from "./slide-icons";
 import { DATA_DIAGRAMS, DIAGRAM_IDS, LIBRARY, diagramGuide } from "./diagrams";
 import { SIM_IDS, SIMS } from "./sims";
+import { mixPaperMcq, mixQuiz } from "./options";
 import { blueprint, LABEL_KEYS, paperTime, typeLabel, type Paper, type PaperQuestion } from "./paper";
 
 export type Kind = "lesson" | "quiz" | "recap" | "paper";
@@ -135,6 +136,7 @@ const LESSON_LAYOUTS = `Choose the layout that best represents each slide's idea
 - bullets: 2-4 points.
 - diagram: a real picture or chart. Use it whenever one of these fits the topic; most Science, Geography and Maths lessons should have one or two. Set diagram.name and the fields below.
   Ready-made labelled pictures: diagram.labels = 4-9 of the listed parts that this class needs, each { part: the exact id listed, text: the label in the lesson's language, at most 5 words }. Never invent a part id.
+  points = 1-3 short things for the teacher to explain while pointing at the picture (only the teacher sees them, so anything students must read goes on another slide).
 ${GUIDE.lib}
   Drawn from your data (labels stays []):
 ${GUIDE.data}
@@ -142,7 +144,7 @@ ${GUIDE.data}
 - simulation: an interactive simulation the class runs on the panel. Use at most one, only when it matches the topic exactly. simulation = its id, points = 2-4 short things to try and watch for. Available: ${SIM_IDS.map((id) => `${id} (${SIMS[id].about})`).join("; ")}.
 - cycle: a repeating process (water cycle, life cycle, rock cycle, carbon cycle). steps = 3-6 stages, each title (1-3 words) and a detail of at most about 10 words.
 - steps: a sequence or procedure (how a bill becomes law, method of an experiment, a reaction mechanism). steps = 2-5, each title (1-4 words) and a detail of at most about 14 words; put at most one short equation in a detail.
-- compare: differences between two things (plant vs animal cell, mass vs weight). compare.left_title, compare.right_title, compare.rows = 3-5 rows of left/right.
+- compare: differences between two things (plant vs animal cell, mass vs weight). compare.left_title, compare.right_title, compare.rows = 3-5 rows of left/right. points = 0-1 extra line shown under the table.
 - formula: a central formula or equation (Maths, Physics, Chemistry). formula.latex = the formula as raw LaTeX WITHOUT dollar signs (use \\ce{...} for chemical equations), formula.caption = what it means in one line, formula.terms = each symbol (LaTeX, no dollar signs) with its meaning. points = 0-2 lines on when to use it.
 - fact: one striking number or fact. fact.value (short, e.g. "71%" or "3 lakh km/s"), fact.label, points = 1-2 lines.
 - example: a worked example. subheading = the problem, steps = solution steps (title = short step name, detail = the working, with LaTeX), points = [the final answer in one line].
@@ -172,7 +174,7 @@ function userPrompt(i: GenInput): string {
   if (i.kind === "quiz") {
     const n = clamp(i.count ?? 5, 3, 15);
     return `${context(i)}${source}${material}\n\nCreate a quiz of exactly ${n} multiple-choice questions for students to answer on phones during class.
-- Each question has exactly 4 short options; answer_index is 0-3 for the correct one. Vary the position of the correct answer.
+- Each question has exactly 4 short options; answer_index is 0-3 for the correct one. Never name an option by its letter or position.
 - Mix recall and understanding; one or two questions should apply the idea to an everyday situation. For Maths and Science, include calculation questions with LaTeX.
 - Options must be clearly right or wrong, with no "all of the above".
 - explanation: one or two sentences on why the answer is right, shown after the class answers.
@@ -190,13 +192,14 @@ ${plan}
 
 How to write each type:
 - COMPETENCY questions make the student use the idea in a new, realistic situation (a home, a market, a farm, a news report, data in a table), read or judge information, or find a mistake. They cannot be answered from memory alone. Knowledge questions test definitions, facts and standard methods.
-- Multiple choice: exactly 4 options, one clearly right, wrong options based on common mistakes. Vary the position of the right answer. No "all of the above".
+- Multiple choice: exactly 4 options, one clearly right, wrong options based on common mistakes. No "all of the above". Never name an option by its letter inside the question.
 - Assertion and reason: question = "Assertion (A): …\\nReason (R): …", options = [] (the standard four are added for you), answer = the letter A, B, C or D, then a short reason. The four choices are: A both true and R explains A; B both true but R does not explain A; C only A true; D only R true.
 - Case based: passage = a situation, source or data of 60-120 words; parts = 3-4 sub-questions whose marks add up to the question's marks.
 - Long answer: parts if it has sub-parts, otherwise []. or_question = a different question on the same chapter of equal difficulty and marks, or_answer = its answer. Leave or_question and or_answer "" for questions without an OR choice.
 - For all other fields a question does not use: "" or [].
 - answer = the full correct answer (for multiple choice: the letter, then the option). Work out every calculation carefully before writing the answer.
 - marking = how marks are given, one line per mark or half mark, for questions of 2 marks or more.
+- Before you finish, read each question back as a student would: natural wording, real everyday objects, one clear meaning, and every value needed to solve it.
 - Do not number the questions, do not write marks inside the question text, and never refer to a figure or picture, because none is printed.
 - Cover all the chapters named, in balance, from easy to hard within each section.
 - labels = ${/^English$/i.test(i.language) ? `"" for every label and [] for assertion_options.` : `the printed headings of the paper in the requested language, as Indian school papers write them (time = "Time allowed", max_marks = "Maximum marks", or = "OR", mcq = "Multiple choice", case = "Case based" and so on; section = only the word "Section"). assertion_options = the four assertion and reason choices, in order.`}
@@ -303,6 +306,7 @@ function tidy(kind: Kind, c: any) {
     c.questions = (c.questions ?? [])
       .map((qq: any) => ({ ...qq, options: (qq.options ?? []).slice(0, 4) }))
       .filter((qq: any) => qq.options.length >= 2 && qq.answer_index >= 0 && qq.answer_index < qq.options.length);
+    c.questions = mixQuiz(c.questions);
   }
   if (kind === "lesson") {
     c.slides = (c.slides ?? []).map((s: any) => ({
@@ -345,7 +349,7 @@ function buildPaper(i: GenInput, c: any): Paper {
         answer: a.answer ?? "", marking: (a.marking ?? []).filter((m: string) => m?.trim()),
       }];
     }),
-  })).filter((s) => s.questions.length);
+  })).filter((s) => s.questions.length).map((s) => ({ ...s, questions: mixPaperMcq(s.questions) }));
   if (!sections.length) throw new HttpError(502, "The AI returned an empty paper. Please try again.");
   return { title: c.title, labels: c.labels ?? {}, time_minutes: paperTime(bp.marks), instructions: (c.instructions ?? []).filter((x: string) => x?.trim()), sections };
 }
@@ -370,10 +374,10 @@ function testModeContent(i: GenInput): GenResult {
   const all = [
     { ...empty, layout: "intro", icon: "sprout", heading: `${t} (sample)`, subheading: `TEST MODE${from}. Add ANTHROPIC_API_KEY for a real lesson.`, points: [`Class ${i.grade} · ${i.subject}`] },
     { ...empty, layout: "bullets", icon: "bulb", heading: "Key ideas", points: ["Sample point one with a fraction $\\frac{3}{4}$", "Sample point two with a power $x^2$", "Sample point three with water $\\ce{H2O}$"] },
-    { ...empty, layout: "diagram", icon: "microscope", heading: "Look closely: a plant cell", diagram: { name: "plant-cell", labels: [["cell-wall", "Cell wall"], ["cell-membrane", "Cell membrane"], ["nucleus", "Nucleus"], ["chloroplast", "Chloroplast"], ["vacuole", "Large vacuole"], ["mitochondrion", "Mitochondrion"]].map(([part, text]) => ({ part, text })) } },
+    { ...empty, layout: "diagram", icon: "microscope", heading: "Look closely: a plant cell", points: ["The cell wall is the firm outer layer", "Chloroplasts make food using sunlight"], diagram: { name: "plant-cell", labels: [["cell-wall", "Cell wall"], ["cell-membrane", "Cell membrane"], ["nucleus", "Nucleus"], ["chloroplast", "Chloroplast"], ["vacuole", "Large vacuole"], ["mitochondrion", "Mitochondrion"]].map(([part, text]) => ({ part, text })) } },
     { ...empty, layout: "cycle", icon: "cycle", heading: "A cycle", steps: [{ title: "Evaporation", detail: "Water turns into vapour" }, { title: "Condensation", detail: "Vapour forms clouds" }, { title: "Precipitation", detail: "Rain falls" }, { title: "Collection", detail: "Water gathers in rivers" }] },
     { ...empty, layout: "formula", icon: "calculator", heading: "The formula", formula: { latex: "A = l \\times b", caption: "Area of a rectangle", terms: [{ symbol: "A", meaning: "area" }, { symbol: "l", meaning: "length" }, { symbol: "b", meaning: "breadth" }] }, points: ["Use it for any rectangular floor or field."] },
-    { ...empty, layout: "compare", icon: "scale", heading: "Compare", compare: { left_title: "Plant cell", right_title: "Animal cell", rows: [{ left: "Has a cell wall", right: "No cell wall" }, { left: "Has chloroplasts", right: "No chloroplasts" }, { left: "Large vacuole", right: "Small vacuoles" }] } },
+    { ...empty, layout: "compare", icon: "scale", heading: "Compare", compare: { left_title: "Plant cell", right_title: "Animal cell", rows: [{ left: "Has a cell wall", right: "No cell wall" }, { left: "Has chloroplasts", right: "No chloroplasts" }, { left: "Large vacuole", right: "Small vacuoles" }] }, points: ["Both have a nucleus, a membrane and mitochondria"] },
     { ...empty, layout: "example", icon: "pencil", heading: "Worked example", subheading: "A room is 5 m long and 4 m wide. Find its area.", steps: [{ title: "Write the formula", detail: "$A = l \\times b$" }, { title: "Substitute", detail: "$A = 5 \\times 4$" }, { title: "Calculate", detail: "$A = 20\\ \\text{m}^2$" }], points: ["Area $= 20\\ \\text{m}^2$"] },
     { ...empty, layout: "fact", icon: "globe", heading: "Did you know?", fact: { value: "71%", label: "of Earth's surface is covered by water" }, points: ["Only about 3% of it is fresh water."] },
     { ...empty, layout: "steps", icon: "flask", heading: "Steps of the experiment", steps: [{ title: "Take", detail: "Fill a glass with water" }, { title: "Heat", detail: "Warm it in the sun" }, { title: "Observe", detail: "See droplets on a cold lid" }] },

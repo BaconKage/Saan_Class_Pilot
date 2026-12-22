@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import { Diagram, Simulation, canDraw, diagramSteps } from "./diagram";
 import { resolveSlideIcon } from "@/lib/slide-icons";
 import type { DiagramData } from "@/lib/diagrams";
+import { slideWords, type SlideWords } from "@/lib/slide-words";
 
 /* ============================================================================
    Slide model
@@ -29,14 +30,20 @@ export interface Slide {
 }
 
 /** Turn a stored lesson (new or older format) into the slides to present. */
-export function lessonSlides(c: any): Slide[] {
+export function lessonSlides(c: any, language?: string): Slide[] {
   const raw: Slide[] = (c?.slides ?? []).map((s: any) => ({ ...s, layout: s.layout || "bullets" }));
   const slides = [...raw];
   if (!raw[0] || raw[0].layout !== "intro") {
     slides.unshift({ layout: "intro", icon: "book", heading: c?.title ?? "Lesson", subheading: c?.summary ?? "", points: c?.learning_objectives ?? [] });
   }
-  if (c?.key_terms?.length) slides.push({ layout: "terms", icon: "key", heading: "Words to remember", terms: c.key_terms });
+  if (c?.key_terms?.length) slides.push({ layout: "terms", icon: "key", heading: slideWords(language).terms, terms: c.key_terms });
   return slides;
+}
+
+/** Points the slide itself has no room for. The teacher reads them in the notes instead. */
+export function pointsForTeacher(s: Slide): string[] {
+  const hidden = s.layout === "cycle" || s.layout === "steps" || (s.layout === "diagram" && canDraw(s.diagram));
+  return hidden ? s.points ?? [] : [];
 }
 
 /** Rough on-screen length of text: maths counts a little less than its LaTeX source. */
@@ -64,7 +71,7 @@ export function revealCount(s: Slide) {
     case "bullets": case "summary": case "activity": case "intro": return s.points?.length ?? 0;
     case "cycle": case "steps": return s.steps?.length ?? 0;
     case "example": return (s.steps?.length ?? 0) + (s.points?.length ? 1 : 0);
-    case "compare": return s.compare?.rows?.length ?? 0;
+    case "compare": return (s.compare?.rows?.length ?? 0) + (s.points?.length ? 1 : 0);
     case "fact": return 1 + (s.points?.length ?? 0);
     case "formula": return s.formula?.terms?.length ? 1 : 0;
     case "terms": return s.terms?.length ?? 0;
@@ -177,6 +184,7 @@ export function SlideView({
     k < shown ? { className: `rv on`, style: all && animate ? ({ "--d": `${120 + k * 70}ms` } as CSSProperties) : undefined } : { className: "rv off" };
   const fitRef = useFit(JSON.stringify(s));
   const icon = resolveSlideIcon(s.icon, s.layout);
+  const indic = /[\u0900-\u0dff]/.test(slideWords(language).problem + JSON.stringify(s)); // Indian scripts: no spaced-out small labels
   const titleSize = textLen(s.heading) > 70 ? "xl" : textLen(s.heading) > 46 ? "l" : "";
 
   const header = s.layout !== "intro" && (
@@ -216,7 +224,7 @@ export function SlideView({
     }
 
     case "cycle":
-      body = cycleVariant(s) === "ring" ? <Cycle s={s} rv={rv} /> : <StepList s={s} rv={rv} loop />;
+      body = cycleVariant(s) === "ring" ? <Cycle s={s} rv={rv} /> : <StepList s={s} rv={rv} loop={slideWords(language).repeats} />;
       break;
 
     case "steps":
@@ -252,6 +260,11 @@ export function SlideView({
               </div>
             );
           })}
+          {!!s.points?.length && (
+            <div className={`cmp-note ${rv(c?.rows?.length ?? 0).className}`} style={rv(c?.rows?.length ?? 0).style}>
+              {s.points.map((p, k) => <p key={k}><Rich text={p} /></p>)}
+            </div>
+          )}
         </div>
       );
       break;
@@ -303,7 +316,7 @@ export function SlideView({
       body = (
         <div className={`ly ly-example ${textLen(s.subheading) > 150 ? "stacked" : ""}`}>
           <div className="ex-problem" data-fit>
-            <div className="ex-label">Problem</div>
+            <div className="ex-label">{slideWords(language).problem}</div>
             <Rich text={s.subheading} as="div" />
           </div>
           <ol className="ex-solution">
@@ -335,7 +348,7 @@ export function SlideView({
               <li key={k} {...rv(k)}><span className="act-num">{k + 1}</span><div data-fit><Rich text={p} /></div></li>
             ))}
           </ol>
-          <Timer minutes={s.activity_minutes || 3} />
+          <Timer minutes={s.activity_minutes || 3} w={slideWords(language)} />
         </div>
       );
       break;
@@ -384,7 +397,7 @@ export function SlideView({
   }
 
   return (
-    <div className={`sl sl-${s.layout} ${animate ? "" : "still"}`}>
+    <div className={`sl sl-${s.layout} ${animate ? "" : "still"} ${indic ? "indic" : ""}`}>
       {header}
       <div className="sl-body">
         <div className="sl-fit" ref={fitRef}>{body}</div>
@@ -406,7 +419,7 @@ export function SlideView({
 type Rv = (k: number) => { className: string; style?: CSSProperties };
 
 /** Vertical timeline for processes with long or formula-heavy steps. */
-function StepList({ s, rv, loop }: { s: Slide; rv: Rv; loop?: boolean }) {
+function StepList({ s, rv, loop }: { s: Slide; rv: Rv; loop?: string }) {
   const st = s.steps ?? [];
   return (
     <ol className={`ly ly-timeline ${st.length > 5 ? "two" : ""}`}>
@@ -420,7 +433,7 @@ function StepList({ s, rv, loop }: { s: Slide; rv: Rv; loop?: boolean }) {
         </li>
       ))}
       {loop && (
-        <li className="tl-loop"><Icon name="cycle" size="1.2em" />Back to step 1: the cycle repeats</li>
+        <li className="tl-loop"><Icon name="cycle" size="1.2em" />{loop}</li>
       )}
     </ol>
   );
@@ -511,7 +524,7 @@ function Cycle({ s, rv }: { s: Slide; rv: Rv }) {
   );
 }
 
-function Timer({ minutes }: { minutes: number }) {
+function Timer({ minutes, w }: { minutes: number; w: SlideWords }) {
   const total = Math.max(1, Math.min(30, minutes)) * 60;
   const [left, setLeft] = useState(total);
   const [running, setRunning] = useState(false);
@@ -532,10 +545,10 @@ function Timer({ minutes }: { minutes: number }) {
         </svg>
         <div className="act-time">{mm}:{ss}</div>
       </div>
-      <div className="act-label">{left === 0 ? "Time's up" : `${minutes} minute activity`}</div>
+      <div className="act-label">{left === 0 ? w.timeUp : w.activity(minutes)}</div>
       <div className="act-btns">
         <button onClick={() => setRunning((r) => !r)} aria-label={running ? "Pause timer" : "Start timer"}>
-          <Icon name={running ? "pause" : "play"} size="1em" />{running ? "Pause" : left === total ? "Start" : "Resume"}
+          <Icon name={running ? "pause" : "play"} size="1em" />{running ? w.pause : left === total ? w.start : w.resume}
         </button>
         <button onClick={() => { setRunning(false); setLeft(total); }} aria-label="Reset timer"><Icon name="reset" size="1em" /></button>
       </div>
@@ -549,7 +562,7 @@ function Timer({ minutes }: { minutes: number }) {
 const PEN_COLORS = ["#E5484D", "#F5A524", "#3E63DD", "#30A46C", "#1C2024", "#FFFFFF"];
 
 export function Presenter({ lesson, meta, language }: { lesson: any; meta: string; language?: string }) {
-  const slides = useMemo(() => lessonSlides(lesson), [lesson]);
+  const slides = useMemo(() => lessonSlides(lesson, language), [lesson, language]);
   const total = slides.length;
   const [i, setI] = useState(0);
   const [dir, setDir] = useState<"next" | "prev">("next");
@@ -816,7 +829,8 @@ function TeacherNotes({ s, tips }: { s: Slide; tips?: string[] }) {
     ["chat", "Ask the class", s.layout === "intro" ? s.ask_the_class : ""],
   ];
   const shown = items.filter(([, , v]) => v);
-  if (!shown.length && !tips?.length) return null;
+  const say = pointsForTeacher(s);
+  if (!shown.length && !tips?.length && !say.length) return null;
   return (
     <section className="pv-notes noprint">
       <header className="pv-notes-head">
@@ -824,6 +838,12 @@ function TeacherNotes({ s, tips }: { s: Slide; tips?: string[] }) {
         <span className="muted small">Only on your screen, never on the slide</span>
       </header>
       <div className="pv-notes-grid">
+        {say.length > 0 && (
+          <div className="pv-note">
+            <span className="pv-note-label"><Icon name="book" size={16} />Explain</span>
+            <ul>{say.map((p, k) => <li key={k}><Rich text={p} /></li>)}</ul>
+          </div>
+        )}
         {shown.map(([icon, label, v]) => (
           <div key={label} className="pv-note">
             <span className="pv-note-label"><Icon name={icon} size={16} />{label}</span>

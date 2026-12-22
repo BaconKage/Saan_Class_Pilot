@@ -85,7 +85,7 @@ button.danger.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--
 .pq-parts { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 5px; }
 .pq-parts li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; }
 .pq-parts b { font-weight: 500; padding-left: 12px; }
-.pq-or { text-align: center; font-weight: 700; margin: 8px 0; letter-spacing: 0.04em; }
+.pq-or { text-align: center; font-weight: 700; margin: 8px 0; }
 .pq-marking { margin: 5px 0 0; padding-left: 1.2em; color: var(--ink-2); font-size: 0.93rem; }
 .ar-note { background: #f6f5f1; border-radius: 6px; padding: 9px 14px; margin-bottom: 14px; font-size: 0.95rem; break-inside: avoid; }
 .ar-note ol { list-style: none; margin: 0; padding: 0; }

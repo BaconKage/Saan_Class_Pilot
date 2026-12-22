@@ -46,8 +46,8 @@ export default function Admin() {
           <div className="stat-row">
             <Stat label="Schools" value={d.schools.length} />
             <Stat label="People with accounts" value={totals.users} />
-            <Stat label="AI generations, 30 days" value={totals.gens} />
-            <Stat label="Est. AI cost, 30 days" value={`$${totals.cost.toFixed(2)}`} />
+            <Stat label="AI generations, 30 days" value={totals.gens + d.staff.gens} sub={d.staff.gens ? `${d.staff.gens} by SAAN staff` : undefined} />
+            <Stat label="Est. AI cost, 30 days" value={`$${(totals.cost + d.staff.cost_usd).toFixed(2)}`} sub={d.staff.gens ? `$${d.staff.cost_usd.toFixed(2)} by SAAN staff` : undefined} />
             <Stat label="AI" value={d.ai.configured ? "On" : "Test mode"} sub={d.ai.model} />
           </div>
         )}

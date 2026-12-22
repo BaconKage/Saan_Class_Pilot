@@ -195,6 +195,9 @@
 .cmp-head { font-weight: 650; font-size: 2.05cqw; letter-spacing: -0.01em; padding: 0 0 1cqw; border-bottom: 0.3cqw solid var(--acc); margin-bottom: 0.4cqw; }
 .cmp-head.right { border-color: var(--acc2); }
 .cmp-row { display: contents; }
+.cmp-note { grid-column: 1 / -1; margin-top: 0.7cqw; padding-left: 1.3cqw; border-left: 0.3cqw solid var(--acc); font-size: 1.75cqw; line-height: 1.4; color: var(--ink2); }
+.cmp-note p { margin: 0; }
+.cmp-note p + p { margin-top: 0.3cqw; }
 .cmp-cell { font-size: 1.85cqw; line-height: 1.36; padding: 1.1cqw 1.5cqw; background: var(--surface); border-radius: 1cqw; }
 
 /* ---------- formula ---------- */
@@ -232,6 +235,10 @@
   font-size: 1.35cqw; font-weight: 650; display: grid; place-items: center; font-variant-numeric: tabular-nums;
 }
 .ex-step-title { font-size: 1.2cqw; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); font-weight: 650; }
+/* Spacing letters apart breaks joined letters in Indian scripts, and they need a little more size to read. */
+.sl.indic .ex-label { letter-spacing: 0; font-size: 1.5cqw; }
+.sl.indic .ex-step-title { letter-spacing: 0; font-size: 1.45cqw; }
+.sl.indic .act-label { letter-spacing: 0; font-size: 1.5cqw; }
 .ex-step-detail { font-size: 1.95cqw; margin-top: 0.25cqw; line-height: 1.35; }
 .ex-solution > li.ex-answer {
   border-bottom: 0; background: var(--soft); border-radius: 1.2cqw; padding: 1.2cqw 1.6cqw 1.2cqw 1.2cqw;
@@ -430,7 +437,7 @@
 }
 .pv-tool:hover { border-color: var(--ink-3); color: var(--ink); }
 .pv-tool.on { background: var(--brand-soft); border-color: color-mix(in srgb, var(--brand) 45%, transparent); color: var(--brand-strong); }
-.pv-theme { position: relative; padding-right: 10px; }
+.pv-theme { position: relative; padding-right: 10px; margin: 0; }
 .pv-theme select { appearance: none; border: 0; background: transparent; padding: 0 2px; font: inherit; color: inherit; cursor: pointer; width: auto; box-shadow: none; }
 .pv-theme select:focus { outline: none; box-shadow: none; }
 

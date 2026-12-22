@@ -35,7 +35,17 @@ async function makeRunner(): Promise<Runner> {
       connectionString: url,
       max: 5,
       ssl: local ? undefined : { rejectUnauthorized: false },
+      keepAlive: true,
+      idleTimeoutMillis: 5_000,
+      connectionTimeoutMillis: 10_000,
     });
+    pool.on("error", (e) => console.error("idle database connection closed", e.message)); // the pool opens a new one
+    if (process.env.VERCEL) {
+      // Vercel pauses the server between requests. This closes idle connections first, so the next request
+      // never waits on a connection that died while the server was paused.
+      const { attachDatabasePool } = await import("@vercel/functions");
+      attachDatabasePool(pool);
+    }
     return async (text, params = []) => (await pool.query(text, params as any[])).rows;
   }
   if (process.env.VERCEL) {

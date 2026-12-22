@@ -49,7 +49,7 @@ export default function PlayRoom() {
     setSending(null);
   }
 
-  if (!s) return <div className="phone">{err ? <div className="alert">{err}</div> : <div className="spinner dark" />}</div>;
+  if (!s) return <div className="phone waiting">{err ? <div className="alert">{err}</div> : <div className="spinner dark" />}</div>;
 
   const reveal = s.answer_index !== null;
   return (

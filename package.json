@@ -16,6 +16,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
     "@electric-sql/pglite": "^0.6.3",
+    "@vercel/functions": "^4.0.7",
     "bcryptjs": "^3.0.3",
     "html-to-image": "^2.2.5",
     "jose": "^6.3.1",
