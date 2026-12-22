@@ -45,6 +45,34 @@ export function mixQuiz<Q extends { options: string[]; answer_index: number; exp
     canMove(x.options, x.answer_index, x.explanation ?? "") ? { ...x, options: place(x.options, x.answer_index, to[k]), answer_index: to[k] } : x);
 }
 
+/** Ignores dollar signs, spaces and a final full stop, so "$-8$." and "-8" count as the same. */
+const plain = (t: string) => t.replace(/[$\s]/g, "").replace(/\.$/, "");
+const sameAs = (options: string[], t: string) => {
+  const hits = options.flatMap((o, i) => (plain(o) === plain(t) ? [i] : []));
+  return hits.length === 1 ? hits[0] : -1;
+};
+
+/** Which option a written-out answer means: "B. Mass", "(B) Mass", "B" or only "Mass". Null when that is not certain. */
+function readAnswer(options: string[], answer: string): { from: number; text: string } | null {
+  const a = answer.trim();
+  const whole = sameAs(options, a);
+  const only = /^\(?([A-D])\)?\.?$/.exec(a);
+  if (only) {
+    const from = "ABCD".indexOf(only[1]);
+    // A bare "C" can also be an option itself (carbon, coulomb). If the two readings differ, leave the question alone.
+    return from < options.length && (whole < 0 || whole === from) ? { from, text: options[from] } : null;
+  }
+  if (whole >= 0) return { from: whole, text: a };
+  const m = /^\(?([A-D])(\)?\s*[.):,-]?)\s+([\s\S]*)$/.exec(a);
+  if (!m) return null;
+  const text = m[3].trim();
+  const byText = sameAs(options, text);
+  if (byText >= 0) return { from: byText, text };
+  const from = "ABCD".indexOf(m[1]);
+  // "A form of energy" is a sentence, not option A, so a letter without a bracket or full stop is not enough.
+  return m[2].trim() && from < options.length ? { from, text } : null;
+}
+
 /** For question papers the answer is written out ("B. Mass"), so its letter has to move with the option. */
 export function mixPaperMcq<Q extends { type: string; options?: string[]; answer: string }>(questions: Q[]): Q[] {
   const to = answerPositions(questions.filter((x) => x.type === "mcq" && x.options).length);
@@ -52,12 +80,10 @@ export function mixPaperMcq<Q extends { type: string; options?: string[]; answer
   return questions.map((x) => {
     if (x.type !== "mcq" || !x.options) return x;
     const target = to[k++];
-    const m = /^\s*\(?([A-D])\)?\s*[.):,-]?\s+([\s\S]*)$/.exec(x.answer);
-    if (!m) return x;
-    const rest = m[2].trim();
-    const byText = x.options.findIndex((o) => o.trim() === rest.replace(/\.$/, "") || o.trim() === rest);
-    const from = byText >= 0 ? byText : "ABCD".indexOf(m[1]);
-    if (!canMove(x.options, from, rest)) return x;
-    return { ...x, options: place(x.options, from, target), answer: `${"ABCD"[target]}. ${rest}` };
+    const read = readAnswer(x.options, x.answer);
+    if (!read) return x;
+    const { from, text } = read;
+    if (!canMove(x.options, from, text)) return { ...x, answer: `${"ABCD"[from]}. ${text}` };
+    return { ...x, options: place(x.options, from, target), answer: `${"ABCD"[target]}. ${text}` };
   });
 }

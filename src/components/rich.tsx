@@ -2,6 +2,7 @@
 import katex from "katex";
 import "katex/contrib/mhchem";
 import { useMemo } from "react";
+import { wrapBareMath } from "@/lib/math-text";
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -18,7 +19,7 @@ function tex(latex: string, display: boolean) {
 /** Text with inline maths ($...$, including \ce{} chemistry) and **bold**. Everything else is escaped. */
 export function richHtml(text: string | null | undefined) {
   if (!text) return "";
-  return String(text)
+  return wrapBareMath(String(text))
     .split(/(\$[^$\n]+?\$)/g)
     .map((part) =>
       part.length > 2 && part.startsWith("$") && part.endsWith("$")
@@ -39,11 +40,18 @@ export function Formula({ latex, className }: { latex: string; className?: strin
   return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
+/** Symbols that have a plain character, so units such as Ω survive in copied text. */
+const PLAIN: Record<string, string> = {
+  Omega: "Ω", theta: "θ", mu: "μ", lambda: "λ", alpha: "α", beta: "β", gamma: "γ", rho: "ρ", sigma: "σ", omega: "ω", Delta: "Δ",
+  leq: "≤", le: "≤", geq: "≥", ge: "≥", neq: "≠", approx: "≈", propto: "∝", pm: "±", infty: "∞", angle: "∠", rightarrow: "→",
+};
+
 /** Plain text for copying (WhatsApp etc.): strips $ delimiters and common LaTeX. */
 export function plainText(text: string | null | undefined) {
   if (!text) return "";
-  return String(text).replace(/\$([^$\n]+?)\$/g, (_, m: string) =>
+  return wrapBareMath(String(text)).replace(/\$([^$\n]+?)\$/g, (_, m: string) =>
     m
+      .replace(/\\([a-zA-Z]+)/g, (cmd, name: string) => PLAIN[name] ?? cmd)
       .replace(/\\ce\{([^}]*)\}/g, "$1")
       .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "$1/$2")
       .replace(/\\times/g, "×").replace(/\\div/g, "÷").replace(/\\cdot/g, "·")

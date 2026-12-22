@@ -208,6 +208,97 @@ check("partner domain brands the sign-in page", (await res.json()).app_name === 
 r = await admin("/api/admin/partners", { body: { name: "Bad", brand_color: "red" } });
 check("bad colour rejected", r.status === 400);
 
+console.log("Reporting mistakes");
+{
+  const report = (who, id, body) => who(`/api/items/${id}/report`, { body });
+  const list = async (who, done) => (await who(`/api/admin/reports${done ? "?done=1" : ""}`)).data?.reports ?? [];
+  r = await teacher("/api/generate", { body: { kind: "lesson", ...base, count: 5 } });
+  const aLesson = r.data.id;
+  const lesson = (await teacher(`/api/items/${aLesson}`)).data.item.content;
+  r = await report(teacher, aLesson, { reason: "fact", place: 2, note: `Wrong year ${stamp}` });
+  check("teacher reports a slide", r.status === 200, JSON.stringify(r.data));
+  r = await admin("/api/admin/reports");
+  let mine = r.data?.reports?.find((x) => x.note === `Wrong year ${stamp}`);
+  check("SAAN sees the report with school and teacher", mine?.school === school.name && mine.teacher === "Asha Rao" && mine.place === 2 && r.data.open >= 1, JSON.stringify(mine ?? r.data));
+  check("report keeps a copy of the slide", !!mine?.excerpt?.includes(lesson.slides[1].heading), mine?.excerpt);
+
+  r = await teacher("/api/generate", { body: { kind: "quiz", ...base, count: 3 } });
+  const quizId = r.data.id;
+  r = await report(teacher, quizId, { reason: "answer", place: 3 });
+  mine = (await list(admin)).find((x) => x.item_id === quizId);
+  check("quiz question reported with its answer", r.status === 200 && mine?.place === 3 && /Answer: [A-D]\./.test(mine.excerpt), JSON.stringify(mine));
+  r = await teacher("/api/generate", { body: { kind: "paper", ...base, grade: "10", count: 20 } });
+  const paperId = r.data.id;
+  r = await report(teacher, paperId, { reason: "syllabus", place: 1 });
+  check("paper question reported", r.status === 200, JSON.stringify(r.data));
+  r = await teacher("/api/generate", { body: { kind: "recap", ...base } });
+  const recapId = r.data.id;
+  r = await report(teacher, recapId, { reason: "language" });
+  mine = (await list(admin)).find((x) => x.item_id === recapId);
+  check("recap reported with its text", r.status === 200 && mine?.place === null && !!mine.excerpt, JSON.stringify(mine));
+
+  r = await report(teacher2, aLesson, { reason: "fact" });
+  check("another school cannot report the item", r.status === 404);
+  const colleague = client();
+  await colleague("/api/auth/join", { body: { code: school.join_code, name: "Colleague", email: `colleague${stamp}@t.in`, password: "password123" } });
+  r = await report(colleague, aLesson, { reason: "fact" });
+  check("colleague cannot report a private item", r.status === 404);
+  await teacher(`/api/items/${aLesson}`, { method: "PATCH", body: { shared: true } });
+  r = await report(colleague, aLesson, { reason: "language", place: 1 });
+  check("colleague reports a shared item", r.status === 200, JSON.stringify(r.data));
+  r = await report(client(), aLesson, { reason: "fact" });
+  check("signed-out report blocked", r.status === 401);
+  r = await report(teacher, aLesson, { reason: "constructor" });
+  check("unknown reason rejected", r.status === 400);
+  r = await report(teacher, aLesson, { reason: "other" });
+  check("something else needs a note", r.status === 400);
+  r = await report(teacher, aLesson, { reason: "fact", place: 99 });
+  check("missing slide rejected", r.status === 400);
+  r = await report(teacher, aLesson, { reason: "fact", note: "x".repeat(1001) });
+  check("very long note rejected", r.status === 400);
+
+  r = await teacher("/api/admin/reports");
+  check("teacher cannot read reports", r.status === 403);
+  r = await principal("/api/admin/reports");
+  check("principal cannot read reports", r.status === 403);
+
+  // A partner sees reports from its own schools only.
+  const boss = client();
+  r = await admin("/api/admin/users", { body: { role: "partner_admin", partner_id: partner.id, name: "Partner Boss", email: `boss${stamp}@t.in` } });
+  await boss("/api/auth/login", { body: { email: `boss${stamp}@t.in`, password: r.data?.temp_password } });
+  r = await teacher2("/api/generate", { body: { kind: "quiz", ...base, count: 3 } });
+  const theirs = r.data.id;
+  await report(teacher2, theirs, { reason: "fact", place: 1 });
+  const seen = await list(boss);
+  check("partner sees only its own schools' reports", seen.length === 1 && seen[0].item_id === theirs, JSON.stringify(seen.map((x) => x.item_id)));
+  const ours = (await list(admin)).find((x) => x.item_id === aLesson && x.teacher === "Asha Rao");
+  r = await boss(`/api/admin/reports/${ours.id}`, { method: "PATCH", body: { done: true } });
+  check("partner cannot close another school's report", r.status === 404);
+
+  r = await admin(`/api/admin/reports/${ours.id}`, { method: "PATCH", body: { done: true } });
+  check("SAAN marks a report as done", r.status === 200 && !(await list(admin)).some((x) => x.id === ours.id) && (await list(admin, true)).some((x) => x.id === ours.id));
+  await admin(`/api/admin/reports/${ours.id}`, { method: "PATCH", body: { done: false } });
+  check("a done report can be opened again", (await list(admin)).some((x) => x.id === ours.id));
+
+  await teacher(`/api/items/${quizId}`, { method: "DELETE" });
+  mine = (await list(admin)).find((x) => x.kind === "quiz" && x.school === school.name);
+  check("report stays readable after the item is deleted", mine && mine.item_id === null && !!mine.excerpt && !!mine.title, JSON.stringify(mine));
+
+  let last = 0;
+  let sent = 0;
+  for (let i = 0; i < 40 && last !== 429; i++) { last = (await report(teacher, paperId, { reason: "fact" })).status; if (last === 200) sent++; }
+  check("daily report limit works", last === 429 && sent === 26, `${sent} more sent, then ${last}`); // 30 a day, 4 already sent above
+
+  const temp = (await admin("/api/admin/schools", { body: { name: "Closing School " + stamp } })).data.school;
+  const guest = client();
+  await guest("/api/auth/join", { body: { code: temp.join_code, name: "Guest", email: `guest${stamp}@t.in`, password: "password123" } });
+  r = await guest("/api/generate", { body: { kind: "recap", ...base } });
+  await report(guest, r.data.id, { reason: "fact" });
+  const before = (await list(admin)).some((x) => x.school === temp.name);
+  await admin(`/api/admin/schools/${temp.id}`, { method: "DELETE" });
+  check("reports go when the school is deleted", before && !(await list(admin)).some((x) => x.teacher === "Guest" || x.school === temp.name));
+}
+
 console.log("Question papers and diagrams");
 for (const [grade, marks, target] of [["12", 70, 50], ["10", 80, 50], ["7", 40, 40], ["4", 20, 30]]) {
   r = await teacher2("/api/generate", { body: { kind: "paper", ...base, grade, topic: "Heat; Light; Sound", count: marks } });

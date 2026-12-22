@@ -4,41 +4,11 @@ import { Formula, Rich } from "./rich";
 import { Icon } from "./icons";
 import { Diagram, Simulation, canDraw, diagramSteps } from "./diagram";
 import { resolveSlideIcon } from "@/lib/slide-icons";
-import type { DiagramData } from "@/lib/diagrams";
+import { lessonSlides, type Slide } from "@/lib/lesson";
 import { slideWords, type SlideWords } from "@/lib/slide-words";
 
-/* ============================================================================
-   Slide model
-   ========================================================================== */
-export interface Slide {
-  layout: string;
-  icon?: string;
-  heading: string;
-  subheading?: string;
-  points?: string[];
-  steps?: { title: string; detail: string }[];
-  compare?: { left_title: string; right_title: string; rows: { left: string; right: string }[] };
-  formula?: { latex: string; caption: string; terms: { symbol: string; meaning: string }[] };
-  fact?: { value: string; label: string };
-  diagram?: DiagramData;
-  simulation?: string;
-  activity_minutes?: number;
-  ask_the_class?: string;
-  board_activity?: string;
-  visual_idea?: string;
-  terms?: { term: string; meaning: string }[]; // the synthesized "words to remember" slide
-}
-
-/** Turn a stored lesson (new or older format) into the slides to present. */
-export function lessonSlides(c: any, language?: string): Slide[] {
-  const raw: Slide[] = (c?.slides ?? []).map((s: any) => ({ ...s, layout: s.layout || "bullets" }));
-  const slides = [...raw];
-  if (!raw[0] || raw[0].layout !== "intro") {
-    slides.unshift({ layout: "intro", icon: "book", heading: c?.title ?? "Lesson", subheading: c?.summary ?? "", points: c?.learning_objectives ?? [] });
-  }
-  if (c?.key_terms?.length) slides.push({ layout: "terms", icon: "key", heading: slideWords(language).terms, terms: c.key_terms });
-  return slides;
-}
+export { lessonSlides };
+export type { Slide };
 
 /** Points the slide itself has no room for. The teacher reads them in the notes instead. */
 export function pointsForTeacher(s: Slide): string[] {
@@ -561,7 +531,7 @@ function Timer({ minutes, w }: { minutes: number; w: SlideWords }) {
    ========================================================================== */
 const PEN_COLORS = ["#E5484D", "#F5A524", "#3E63DD", "#30A46C", "#1C2024", "#FFFFFF"];
 
-export function Presenter({ lesson, meta, language }: { lesson: any; meta: string; language?: string }) {
+export function Presenter({ lesson, meta, language, onSlide }: { lesson: any; meta: string; language?: string; onSlide?: (n: number) => void }) {
   const slides = useMemo(() => lessonSlides(lesson, language), [lesson, language]);
   const total = slides.length;
   const [i, setI] = useState(0);
@@ -628,6 +598,7 @@ export function Presenter({ lesson, meta, language }: { lesson: any; meta: strin
   }, [stepMode, shown, i, goTo]);
 
   useEffect(() => paintSaved(i), [i, paintSaved]);
+  useEffect(() => onSlide?.(i + 1), [i, onSlide]);
 
   useEffect(() => {
     const st = stage.current;
@@ -670,6 +641,7 @@ export function Presenter({ lesson, meta, language }: { lesson: any; meta: strin
     function onKey(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (document.querySelector("dialog[open]")) return; // keys belong to the open dialog, not to the slides
       if (["ArrowRight", "PageDown", " ", "ArrowDown"].includes(e.key)) { e.preventDefault(); next(); }
       else if (["ArrowLeft", "PageUp", "ArrowUp"].includes(e.key)) { e.preventDefault(); prev(); }
       else if (e.key === "f" || e.key === "F") toggleFs();

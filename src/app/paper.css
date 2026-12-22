@@ -20,6 +20,31 @@ button.danger.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--
 .toast.good .icon { color: #7fdcae; }
 .toast.bad { background: var(--bad); }
 
+/* ---------- Report a mistake ---------- */
+.item-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 26px; }
+.item-foot p { flex: 1 1 260px; margin: 0; }
+.report-dlg { width: min(520px, calc(100vw - 32px)); }
+.reasons { border: 0; margin: 14px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.reasons legend { padding: 0; margin-bottom: 8px; font-size: 0.9rem; font-weight: 550; }
+.reasons label { position: relative; margin: 0; cursor: pointer; }
+.reasons input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.reasons span { display: block; padding: 10px 15px; border: 1px solid var(--line-2); border-radius: 99px; font-size: 0.94rem; font-weight: 500; color: var(--ink-2); }
+.reasons label:hover span { border-color: var(--ink-3); }
+.reasons input:checked + span { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-strong); font-weight: 600; }
+.reasons input:focus-visible + span { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent); }
+.report-to { margin: 12px 0 0; }
+.report-dlg .alert { margin-top: 14px; }
+
+.mistake { display: flex; align-items: flex-start; gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
+.mistake-main { flex: 1; min-width: 0; }
+.mistake-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 4px; }
+.mistake-note { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mistake-text { margin-top: 8px; font-size: 0.92rem; }
+.mistake-text summary { cursor: pointer; color: var(--brand-strong); font-weight: 550; width: fit-content; }
+.mistake-text > div { margin-top: 8px; padding: 12px 16px; background: var(--bg); border-radius: var(--r); overflow-wrap: anywhere; }
+.mistake-text p { margin: 3px 0; }
+@media (max-width: 600px) { .mistake { flex-direction: column; gap: 10px; } }
+
 /* ---------- Menu ---------- */
 .menu { position: relative; }
 .menu summary { list-style: none; cursor: pointer; user-select: none; }

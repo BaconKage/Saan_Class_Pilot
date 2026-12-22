@@ -199,6 +199,22 @@ const SCHEMA = [
     used_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
+  // Mistakes teachers report. Holds a copy of the slide or question, so it still makes sense after an edit or delete.
+  `CREATE TABLE IF NOT EXISTS mistake_reports (
+    id SERIAL PRIMARY KEY,
+    school_id INT REFERENCES schools(id) ON DELETE CASCADE,
+    user_id INT REFERENCES users(id) ON DELETE SET NULL,
+    item_id INT REFERENCES items(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL,
+    title TEXT, board TEXT, grade TEXT, subject TEXT, language TEXT,
+    place INT,
+    reason TEXT NOT NULL,
+    note TEXT,
+    excerpt TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    done_at TIMESTAMPTZ
+  )`,
+  `CREATE INDEX IF NOT EXISTS mistake_reports_idx ON mistake_reports(done_at, created_at DESC)`,
 ];
 
 async function migrate() {

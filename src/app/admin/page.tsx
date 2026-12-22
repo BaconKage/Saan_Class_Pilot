@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, fmtDate, fmtDateTime, Loading, Shell, useMe } from "@/components/client";
 import { Icon } from "@/components/icons";
+import { Rich } from "@/components/rich";
 import { ask, toast } from "@/components/ui";
+import { placeWord, REASONS, type Reason } from "@/lib/mistakes";
 
 export default function Admin() {
   const { me } = useMe();
@@ -100,6 +102,7 @@ export default function Admin() {
           />
         )}
 
+        {staff && <Reports canOpen={role === "saan_admin"} />}
         {staff && <AddSchool role={role} partners={d.partners} onDone={(s) => { load(); setOpen(s.id); setNotice(`Added ${s.name}. Teachers join with code ${s.join_code}.`); }} />}
         {role === "saan_admin" && <Partners partners={d.partners} onChange={load} onNotice={setNotice} />}
 
@@ -127,6 +130,68 @@ function Stat({ label, value, sub }: { label: string; value: any; sub?: string }
       <div className="stat-label">{label}</div>
       <div className="stat-value">{value}</div>
       {sub && <div className="small muted">{sub}</div>}
+    </div>
+  );
+}
+
+/** Mistakes teachers reported. A partner reads the copied text; only SAAN can open a teacher's item. */
+function Reports({ canOpen }: { canOpen: boolean }) {
+  const [done, setDone] = useState(false);
+  const [d, setD] = useState<{ reports: any[]; open: number } | null>(null);
+  const [all, setAll] = useState(false);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => {
+    api(`/api/admin/reports${done ? "?done=1" : ""}`).then((x) => { setD(x); setErr(""); }).catch((e) => setErr(e.message));
+  }, [done]);
+  useEffect(load, [load]);
+
+  async function mark(r: any) {
+    try {
+      // From the report itself, so a tap while the other list is loading still does what its button says.
+      await api(`/api/admin/reports/${r.id}`, { method: "PATCH", body: { done: !r.done_at } });
+      load();
+    } catch (e: any) { toast(e.message, "bad"); }
+  }
+
+  return (
+    <div className="card">
+      <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+        <h2 style={{ margin: 0 }}>Mistakes reported by teachers</h2>
+        <div className="seg">
+          <button className={done ? "" : "on"} aria-pressed={!done} onClick={() => setDone(false)}>Open{d ? ` (${d.open})` : ""}</button>
+          <button className={done ? "on" : ""} aria-pressed={done} onClick={() => setDone(true)}>Done</button>
+        </div>
+      </div>
+      {err && <div className="alert">{err}</div>}
+      {d && d.reports.length === 0 && <p className="muted">{done ? "No reports are marked as done yet." : "No open reports. Teachers can send one from any lesson, quiz, paper or recap."}</p>}
+      {d?.reports.slice(0, all ? undefined : 5).map((r) => (
+        <article key={r.id} className="mistake">
+          <div className="mistake-main">
+            <div className="mistake-head">
+              <span className="pill">{REASONS[r.reason as Reason] ?? r.reason}</span>
+              <b>{r.item_id && canOpen ? <Link href={`/app/item/${r.item_id}`}><Rich text={r.title} /></Link> : <Rich text={r.title} />}</b>
+            </div>
+            {r.note && <p className="mistake-note">{r.note}</p>}
+            <div className="small muted">
+              {[
+                `${r.kind[0].toUpperCase()}${r.kind.slice(1)}${r.place ? `, ${placeWord(r.kind).toLowerCase()} ${r.place}` : ""}`,
+                `Class ${r.grade}`, r.subject, r.board, r.language,
+              ].filter(Boolean).join(" · ")}
+            </div>
+            <div className="small muted">
+              {[r.teacher ?? "Account removed", r.school ?? "SAAN staff", fmtDateTime(r.created_at), !r.item_id && "item deleted"].filter(Boolean).join(" · ")}
+            </div>
+            {r.excerpt && (
+              <details className="mistake-text">
+                <summary>Show the reported text</summary>
+                <div>{String(r.excerpt).split("\n").map((l, k) => <p key={k}><Rich text={l} /></p>)}</div>
+              </details>
+            )}
+          </div>
+          <button className="secondary" onClick={() => mark(r)}>{r.done_at ? "Open again" : "Mark as done"}</button>
+        </article>
+      ))}
+      {!all && d && d.reports.length > 5 && <button className="linkish" onClick={() => setAll(true)}>Show {d.reports.length - 5} more</button>}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { plainText, Rich } from "@/components/rich";
 import { Icon, WhatsAppLogo } from "@/components/icons";
 import { SLIDE_ICONS, resolveSlideIcon } from "@/lib/slide-icons";
 import { cleanPaper, PaperEditor, PaperView } from "@/components/paper";
+import { ReportMistake } from "@/components/report-mistake";
 import { ask, Menu, toast } from "@/components/ui";
 import { DATA_DIAGRAMS, DIAGRAM_IDS, diagramLabels, LIBRARY, type DiagramData } from "@/lib/diagrams";
 import { SIMS } from "@/lib/sims";
@@ -21,6 +22,8 @@ export default function ItemPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [step, setStep] = useState("");
   const printBox = useRef<HTMLDivElement>(null);
+  const onScreen = useRef(1); // the slide or question being shown, for "Report a mistake"
+  const showing = useCallback((n: number) => { onScreen.current = n; }, []);
 
   const load = useCallback(() => {
     api(`/api/items/${id}`).then((d) => setItem(d.item)).catch((e) => setErr(e.message));
@@ -147,7 +150,7 @@ export default function ItemPage() {
           <Editor item={item} meta={meta} onCancel={() => setEditing(false)} onSave={saveEdits} />
         ) : item.kind === "lesson" ? (
           <>
-            <Presenter lesson={item.content} meta={meta} language={item.language} />
+            <Presenter lesson={item.content} meta={meta} language={item.language} onSlide={showing} />
             <div className="print-only" ref={printBox} aria-hidden inert>
               {lessonSlides(item.content, item.language).map((s, k, all) => (
                 <div key={k} className="stage th-classic"><SlideView s={s} index={k} total={all.length} meta={meta} animate={false} language={item.language} /></div>
@@ -155,16 +158,22 @@ export default function ItemPage() {
             </div>
           </>
         ) : item.kind === "quiz" ? (
-          <QuizPractice c={item.content} />
+          <QuizPractice c={item.content} onQuestion={showing} />
         ) : item.kind === "paper" ? (
           <PaperView paper={item.content} info={{ school: me.school?.name ?? "", grade: item.grade, subject: item.subject }} />
         ) : (
           <RecapView c={item.content} />
         )}
 
-        {item.can_edit && !editing && (
-          <div className="noprint" style={{ marginTop: 30, textAlign: "right" }}>
-            <button className="danger ghost" onClick={remove}><Icon name="trash" size={16} />Delete</button>
+        {!editing && (
+          <div className="item-foot noprint">
+            {/* The paper screen already carries its own reminder beside the paper. */}
+            <p className="small muted">
+              {item.kind === "recap" ? "AI can make mistakes. Read this before you share it with parents."
+                : item.kind !== "paper" && `AI can make mistakes. Read this ${item.kind} before you use it in class.`}
+            </p>
+            <ReportMistake item={item} company={me.brand?.partner_name ? `${me.brand.partner_name} and SAAN` : "SAAN"} at={() => (item.kind === "lesson" || item.kind === "quiz" ? onScreen.current : null)} />
+            {item.can_edit && <button className="danger ghost" onClick={remove}><Icon name="trash" size={16} />Delete</button>}
           </div>
         )}
       </div>
@@ -173,11 +182,12 @@ export default function ItemPage() {
 }
 
 /* ---------------- Quiz on the board (no phones) ---------------- */
-function QuizPractice({ c }: { c: any }) {
+function QuizPractice({ c, onQuestion }: { c: any; onQuestion: (n: number) => void }) {
   const qs: any[] = c.questions ?? [];
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [score, setScore] = useState(0);
+  useEffect(() => onQuestion(i + 1), [i, onQuestion]);
   const qq = qs[i];
   if (!qq) return <div className="card">This quiz has no questions.</div>;
   function pick(k: number) {

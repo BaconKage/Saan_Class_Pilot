@@ -5,6 +5,7 @@ import type { MaterialPart } from "./material";
 import { SLIDE_ICONS } from "./slide-icons";
 import { DATA_DIAGRAMS, DIAGRAM_IDS, LIBRARY, diagramGuide } from "./diagrams";
 import { SIM_IDS, SIMS } from "./sims";
+import { wrapBareMathDeep } from "./math-text";
 import { mixPaperMcq, mixQuiz } from "./options";
 import { blueprint, LABEL_KEYS, paperTime, typeLabel, type Paper, type PaperQuestion } from "./paper";
 
@@ -197,7 +198,7 @@ How to write each type:
 - Case based: passage = a situation, source or data of 60-120 words; parts = 3-4 sub-questions whose marks add up to the question's marks.
 - Long answer: parts if it has sub-parts, otherwise []. or_question = a different question on the same chapter of equal difficulty and marks, or_answer = its answer. Leave or_question and or_answer "" for questions without an OR choice.
 - For all other fields a question does not use: "" or [].
-- answer = the full correct answer (for multiple choice: the letter, then the option). Work out every calculation carefully before writing the answer.
+- answer = the full correct answer (for multiple choice: the letter, then the option, e.g. "B. 6 N"). Work out every calculation carefully before writing the answer.
 - marking = how marks are given, one line per mark or half mark, for questions of 2 marks or more.
 - Before you finish, read each question back as a student would: natural wording, real everyday objects, one clear meaning, and every value needed to solve it.
 - Do not number the questions, do not write marks inside the question text, and never refer to a figure or picture, because none is printed.
@@ -286,7 +287,7 @@ export async function generate(input: GenInput): Promise<GenResult> {
 
   let content: any;
   try {
-    content = JSON.parse(raw);
+    content = wrapBareMathDeep(JSON.parse(raw));
   } catch {
     throw new HttpError(502, "The AI returned content in an unexpected format. Please try again.");
   }

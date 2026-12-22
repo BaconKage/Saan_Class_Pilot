@@ -14,6 +14,7 @@ An AI teaching co-pilot for interactive panels. Teachers pick a board, class, su
 - **Make quiz / Make recap** from any lesson in one click.
 - **Editing** before class, a personal **library**, and **sharing** with colleagues in the same school.
 - **Admin**: SAAN, white-label partners and principals each manage their own schools, teachers, pilot dates, daily limits and usage.
+- **Report a mistake** on every lesson, quiz, paper and recap. SAAN (and a partner, for its own schools) reads the reports in **Admin** and marks them as done.
 - Languages: English, Hindi, English + Hindi, Kannada, Tamil, Telugu, Malayalam, Marathi, Bengali, Gujarati.
 
 ---
@@ -126,7 +127,7 @@ Teachers never install anything. Each school gets a **join code**; teachers crea
 - 1 recap sent to the parents' group.
 - Edit at least one lesson before class, and share one with a colleague.
 
-**What you watch** in **Admin**: generations per school, active teachers in the last 7 days, last sign-in per teacher, and estimated AI cost. Pause a school or extend its pilot from the same page. A 15-minute call with each school after week 1 and week 4 gives you the case study.
+**What you watch** in **Admin**: mistakes teachers report, generations per school, active teachers in the last 7 days, last sign-in per teacher, and estimated AI cost. Pause a school or extend its pilot from the same page. A 15-minute call with each school after week 1 and week 4 gives you the case study.
 
 **Tips for pilots**
 - Panels: use Chrome or Edge on the panel's Android side or the OPS PC. Sign in once; it stays signed in for 30 days.

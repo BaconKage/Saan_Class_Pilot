@@ -21,6 +21,7 @@ export default function Privacy() {
             <li>We keep your name, email address, school, role and an encrypted (hashed) form of your password, so that you can sign in.</li>
             <li>We keep the lessons, quizzes, papers and recaps you make until you delete them or your school closes its account.</li>
             <li>We record when something is generated, its type, class and subject, and how much AI it used. Your principal can see how many items each teacher made. They cannot see your private items unless you share them.</li>
+            <li>If you report a mistake, we keep the report with your name, your note and a copy of the slide, question or recap you reported, even if you later delete the item. {company} reads it to improve the service, and so does the partner that set up your school&apos;s account, if there is one. It is deleted when your school&apos;s account is deleted.</li>
             <li>We use one sign-in cookie. There are no advertising or tracking cookies.</li>
           </ul>
 
